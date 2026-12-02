@@ -45,12 +45,19 @@
 
         <td data-column="scope" class="align-middle">
             @if($scope['id'])
-                <a href="{{ $detailUrl }}" class="text-decoration-none text-dark">
+                @can('assessments.view')
+                    <a href="{{ $detailUrl }}" class="text-decoration-none text-dark">
+                        <span class="badge bg-white text-primary border">Scope {{ $scope['number'] }}</span>
+                        @if(filled($scope['name']) && strtolower($scope['name']) !== 'default')
+                            <span class="small d-block mt-1">{{ $scope['name'] }}</span>
+                        @endif
+                    </a>
+                @else
                     <span class="badge bg-white text-primary border">Scope {{ $scope['number'] }}</span>
                     @if(filled($scope['name']) && strtolower($scope['name']) !== 'default')
                         <span class="small d-block mt-1">{{ $scope['name'] }}</span>
                     @endif
-                </a>
+                @endcan
             @else
                 <span class="small text-muted">Belum ada scope</span>
             @endif
@@ -81,12 +88,19 @@
 
         <td class="text-center align-middle">
             <div class="assessment-row-actions">
-                <a href="{{ $detailUrl }}" class="btn btn-sm btn-outline-primary" title="Buka scope">
-                    <i class="fas fa-eye me-1"></i> Detail
+                @can('assessments.view')
+                    <a href="{{ $detailUrl }}" class="btn btn-sm btn-outline-primary" title="Buka scope">
+                        <i class="fas fa-eye me-1"></i> Detail
+                    </a>
+                @endcan
+                <a href="{{ route('assessment.result', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-success" title="Spiderweb & nilai GAMO">
+                    <i class="fas fa-spider me-1"></i> Hasil
                 </a>
-                <a href="{{ route('assessment.report', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-secondary" title="Report assessment">
-                    <i class="fas fa-file-alt me-1"></i> Report
-                </a>
+                @can('assessments.view')
+                    <a href="{{ route('assessment.report', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-secondary" title="Report assessment">
+                        <i class="fas fa-file-alt me-1"></i> Report
+                    </a>
+                @endcan
                 @if($scopeIndex === 0)
                     @if($evaluation->can_manage ?? false)
                         <button type="button" class="btn btn-sm btn-outline-primary duplicate-assessment"

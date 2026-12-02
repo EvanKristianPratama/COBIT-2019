@@ -23,10 +23,17 @@
                         </div>
                     </div>
                     <div>
-                        <a href="{{ route('assessment.show', $routeEvalId) }}"
-                            class="btn btn-light btn-sm rounded-pill px-3">
-                            <i class="fas fa-arrow-left me-2"></i>Back to Assessment
-                        </a>
+                        @can('assessments.view')
+                            <a href="{{ route('assessment.show', $routeEvalId) }}"
+                                class="btn btn-light btn-sm rounded-pill px-3">
+                                <i class="fas fa-arrow-left me-2"></i>Back to Assessment
+                            </a>
+                        @else
+                            <a href="{{ route('assessment.index') }}"
+                                class="btn btn-light btn-sm rounded-pill px-3">
+                                <i class="fas fa-arrow-left me-2"></i>Back to List
+                            </a>
+                        @endcan
                     </div>
                 </div>
             </div>

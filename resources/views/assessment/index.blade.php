@@ -67,9 +67,11 @@
                             <a href="{{ route('assessment.report.all') }}" class="btn btn-outline-primary rounded-pill px-3 fw-bold">
                                 <i class="fas fa-chart-line me-2"></i> All Reports
                             </a>
-                            <a href="{{ route('master-evidence.index') }}" class="btn btn-outline-primary rounded-pill px-3 fw-bold">
-                                <i class="fas fa-folder-open me-2"></i> Master Evidence
-                            </a>
+                            @can('assessments.view')
+                                <a href="{{ route('master-evidence.index') }}" class="btn btn-outline-primary rounded-pill px-3 fw-bold">
+                                    <i class="fas fa-folder-open me-2"></i> Master Evidence
+                                </a>
+                            @endcan
                             @can('assessments.input')
                                 <button type="button"
                                         class="btn btn-primary rounded-pill px-3 fw-bold"
@@ -147,9 +149,11 @@
                                 <a href="{{ route('assessment.report.all') }}" class="btn btn-outline-primary rounded-pill px-3 fw-bold">
                                     <i class="fas fa-chart-line me-2"></i> All Reports
                                 </a>
-                                <a href="{{ route('master-evidence.index') }}" class="btn btn-outline-primary rounded-pill px-3 fw-bold">
-                                    <i class="fas fa-folder-open me-2"></i> Master Evidence
-                                </a>
+                                @can('assessments.view')
+                                    <a href="{{ route('master-evidence.index') }}" class="btn btn-outline-primary rounded-pill px-3 fw-bold">
+                                        <i class="fas fa-folder-open me-2"></i> Master Evidence
+                                    </a>
+                                @endcan
                                 @can('assessments.input')
                                     <button type="button"
                                             class="btn btn-primary rounded-pill px-3 fw-bold"

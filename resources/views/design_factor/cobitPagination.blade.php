@@ -10,7 +10,8 @@
                 break;
             }
         }
-        $validasiAktif = session('jabatan_df_middleware_enabled', true);
+        $canToggleValidation = auth()->user()->isAdmin();
+        $validasiAktif = ! $canToggleValidation || session('jabatan_df_middleware_enabled', true);
         $routeName = Route::currentRouteName();
     @endphp
 
@@ -65,8 +66,9 @@
 
     <!-- Validation Toggle & Alerts -->
     <div class="d-flex flex-column align-items-center mb-4">
+        @if($canToggleValidation)
         <form action="{{ route('akses-df.toggle') }}" method="get" class="mb-3">
-            <div class="modern-toggle d-flex align-items-center bg-white rounded-pill shadow-sm px-3 py-2 cursor-pointer" 
+            <div class="modern-toggle d-flex align-items-center bg-white rounded-pill shadow-sm px-3 py-2 cursor-pointer"
                  onclick="this.querySelector('input').click()">
                 <div class="form-check form-switch m-0 d-flex align-items-center">
                     <input class="form-check-input me-2" type="checkbox" id="validasiJabatanSwitch"
@@ -79,6 +81,7 @@
                 </div>
             </div>
         </form>
+        @endif
 
         @if(session('show_alert'))
             <div class="alert {{ $validasiAktif ? 'alert-info' : 'alert-warning' }} border-0 shadow-sm rounded-3 py-2 px-3 small d-inline-flex align-items-center">

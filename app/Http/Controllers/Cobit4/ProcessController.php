@@ -13,6 +13,8 @@ class ProcessController extends Controller
      */
     public function createCobit4Process(Request $request)
     {
+        $this->ensureCanInput($request);
+
         $validated = $request->validate([
             'code' => 'required|string|max:20',
             'title' => 'required|string|max:255',
@@ -41,6 +43,8 @@ class ProcessController extends Controller
      */
     public function deleteCobit4Process(Request $request, $code)
     {
+        $this->ensureCanInput($request);
+
         $focusAreaId = (int) $request->input('focus_area_id', 27);
         $svc = app(\App\Services\Cobit4\Cobit4Service::class);
         $deleted = $svc->deleteProcess($code, $focusAreaId);
@@ -81,6 +85,8 @@ class ProcessController extends Controller
      */
     public function saveCobit4Data(Request $request)
     {
+        $this->ensureCanInput($request);
+
         $processCode = $request->input('process_code');
         $objectiveId = $request->input('objective_id');
         $focusAreaId = $request->input('focus_area_id', 27);
@@ -134,6 +140,8 @@ class ProcessController extends Controller
      */
     public function resetCobit4Data(Request $request)
     {
+        $this->ensureCanInput($request);
+
         $processCode = $request->input('process_code');
         $objectiveId = $request->input('objective_id');
         $focusAreaId = $request->input('focus_area_id', 27);
@@ -149,5 +157,10 @@ class ProcessController extends Controller
             'success' => true,
             'message' => "Data {$processCode} berhasil di-reset ke standar ISACA!",
         ]);
+    }
+
+    private function ensureCanInput(Request $request): void
+    {
+        abort_unless($request->user()?->can('design-factors.input'), 403);
     }
 }

@@ -38,21 +38,24 @@ enum UserAccessProfile: string
         return match ($this) {
             self::Viewer => [
                 PermissionCatalog::CobitView,
-                PermissionCatalog::DesignFactorsView,
-                PermissionCatalog::AssessmentsView,
+                PermissionCatalog::AssessmentsResultView,
             ],
             self::DesignFactorEditor => [
                 PermissionCatalog::CobitView,
                 PermissionCatalog::DesignFactorsView,
                 PermissionCatalog::DesignFactorsInput,
+                PermissionCatalog::AssessmentsResultView,
                 PermissionCatalog::AssessmentsView,
+                PermissionCatalog::SpreadsheetUse,
             ],
             self::Assessor => [
                 PermissionCatalog::CobitView,
                 PermissionCatalog::DesignFactorsView,
                 PermissionCatalog::DesignFactorsInput,
+                PermissionCatalog::AssessmentsResultView,
                 PermissionCatalog::AssessmentsView,
                 PermissionCatalog::AssessmentsInput,
+                PermissionCatalog::SpreadsheetUse,
             ],
         };
     }
@@ -63,6 +66,11 @@ enum UserAccessProfile: string
     public function permissions(): array
     {
         return $this->defaultPermissions();
+    }
+
+    public function isReadOnly(): bool
+    {
+        return $this === self::Viewer;
     }
 
     public function canInputDesignFactors(): bool

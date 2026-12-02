@@ -18,16 +18,22 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        // Run before Spatie's callback so older write grants cannot override auditee access.
+        // Run before Spatie's callback so legacy direct/role write grants never apply to read-only Auditee accounts.
         $this->app->booting(function (): void {
             Gate::before(function (User $user, string $ability): ?bool {
-                if (! in_array($ability, [PermissionCatalog::AssessmentsView, PermissionCatalog::AssessmentsInput], true)
-                    || $user->accessProfileEnum() !== UserAccessProfile::Viewer
-                    || $user->isAdmin()) {
+                if ($user->isAdmin() || ! $user->accessProfileEnum()?->isReadOnly()) {
                     return null;
                 }
 
-                return $ability === PermissionCatalog::AssessmentsView && ! $user->requiresAdminApproval();
+                if ($user->requiresAdminApproval()) {
+                    return false;
+                }
+
+                if (in_array($ability, PermissionCatalog::readOnlyBlocked(), true)) {
+                    return false;
+                }
+
+                return null;
             });
         });
     }

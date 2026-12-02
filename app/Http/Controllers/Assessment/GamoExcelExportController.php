@@ -8,15 +8,16 @@ use App\Services\Assessment\Access\AssessmentAccessService;
 use App\Services\Assessment\Eval\AssessmentManagementService;
 use App\Services\Assessment\Eval\EvaluationReadService;
 use App\Services\Assessment\Export\GamoExcelExport;
+use App\Services\CobitRole\CobitRoleAccessService;
 use Illuminate\Http\Request;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class GamoExcelExportController extends Controller
 {
-    public function __invoke(Request $request, string $evalId, EvaluationReadService $reader, AssessmentAccessService $access, AssessmentManagementService $management, GamoExcelExport $export)
+    public function __invoke(Request $request, string $evalId, EvaluationReadService $reader, AssessmentAccessService $access, AssessmentManagementService $management, GamoExcelExport $export, CobitRoleAccessService $cobitRoleAccess)
     {
         $evaluation = $reader->getEvaluationById($evalId);
-        abort_unless($evaluation && $access->canView($request->user(), $evaluation), 404);
+        abort_unless($evaluation && $access->canViewResult($request->user(), $evaluation), 404);
 
         $validated = $request->validate(['scope_id' => ['nullable', 'integer', 'min:1']]);
         $scopeId = $validated['scope_id'] ?? null;
@@ -35,7 +36,7 @@ class GamoExcelExportController extends Controller
         }
 
         $activities = TrsActivityeval::where('eval_id', $evaluation->eval_id)->get()->keyBy('activity_id');
-        $spreadsheet = $export->build($objectives, $activities);
+        $spreadsheet = $export->build($objectives, $activities, $cobitRoleAccess->activityVisibilityFor($request->user()));
         $filename = preg_replace('/[^A-Za-z0-9_-]/', '_', 'Assessment-'.$evaluation->eval_id.'-Scope-'.($data['activeScope']->id ?? 'all')).'.xlsx';
 
         return response()->streamDownload(function () use ($spreadsheet) {
@@ -53,7 +54,11 @@ class GamoExcelExportController extends Controller
             return response()->json(['message' => $message], 422);
         }
 
-        return redirect()->route('assessment.show', ['evalId' => $evalId, 'scope_id' => $scopeId])
+        $targetRoute = $request->user()?->can('assessments.view')
+            ? route('assessment.show', ['evalId' => $evalId, 'scope_id' => $scopeId])
+            : route('assessment.report', ['evalId' => $evalId]);
+
+        return redirect()->to($targetRoute)
             ->with('export_error', $message);
     }
 }

@@ -1,39 +1,39 @@
 <?php
+
 namespace App\Http\Middleware;
 
+use App\Services\CobitRole\CobitRoleAccessService;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/**
+ * Limits Design Factor pages by the user's COBIT roles (fallback: legacy `jabatan`).
+ * Only admins may switch the check off (session flag set by `akses-df.toggle`).
+ */
 class JabatanDFMiddleware
 {
-    
-    protected $jabatanDF = [
-        'Board' => [1,2,3,4,5,6],
-        'Executive Management' => [1,2,3,4,5,6],
-        'Business Managers' => [1,2,3,4,5,6],
-        'IT Managers' => [1,2,3,4,5,6,7,8,9,10],
-        'Assurance Providers' => [1,2,3,4,5,6],
-        'Risk Management' => [1,2,3,4,5,6],
-        'Staff' => [4],
-        'Guest' => [1,2,3,4,5,6,7,8,9,10],
-        'Administrator' => [1,2,3,4,5,6,7,8,9,10]
-    ];
+    public function __construct(
+        private readonly CobitRoleAccessService $cobitRoleAccess
+    ) {
+    }
 
     public function handle(Request $request, Closure $next, $df = null): Response
     {
-        
-        $enabled = session('jabatan_df_middleware_enabled', true);
+        $user = $request->user();
+        $validationEnabled = ! $user?->isAdmin() || session('jabatan_df_middleware_enabled', true);
 
-        if ($enabled && $df !== null) {
-            $user = auth()->user();
-            $jabatan = $user?->jabatan;
-            $allowedDF = $this->jabatanDF[$jabatan] ?? [];
+        if ($validationEnabled && $df !== null && $user) {
+            $allowedDF = $this->cobitRoleAccess->allowedDesignFactors($user);
 
-            if (!in_array($df, $allowedDF)) {
-                // Redirect ke DF pertama yang boleh diakses
-                $firstDF = $allowedDF[0] ?? 1;
-                return redirect()->route('df' . $firstDF . '.form', ['id' => $firstDF])
+            if (! in_array((int) $df, $allowedDF, true)) {
+                if ($allowedDF === []) {
+                    abort(403, 'Role COBIT / jabatan anda tidak memiliki akses Design Factor.');
+                }
+
+                $firstDF = $allowedDF[0];
+
+                return redirect()->route('df'.$firstDF.'.form', ['id' => $firstDF])
                     ->with('jabatan_warning', 'Jabatan anda tidak memiliki akses ke halaman ini!');
             }
         }

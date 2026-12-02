@@ -119,6 +119,8 @@ class DesignToolkitController extends Controller
      */
     public function requestAssessment(Request $request)
     {
+        abort_unless($request->user()?->can('design-factors.input'), 403);
+
         $data = $request->validate([
             'kode_assessment' => 'required|string|exists:assessment,kode_assessment',
         ]);
@@ -178,6 +180,8 @@ class DesignToolkitController extends Controller
      */
     public function join(Request $request)
     {
+        abort_unless($request->user()?->can('design-factors.input'), 403);
+
         $request->validate([
             'kode_assessment' => 'required|string',
         ]);

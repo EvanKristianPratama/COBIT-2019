@@ -29,7 +29,7 @@ class AssessmentReportController extends Controller
             }
 
             $currentUser = Auth::user();
-            if (! $this->assessmentAccessService->canView($currentUser, $evaluation)) {
+            if (! $this->assessmentAccessService->canViewResult($currentUser, $evaluation)) {
                 return redirect()->route('assessment.index')->withErrors(['error' => 'Access denied']);
             }
 

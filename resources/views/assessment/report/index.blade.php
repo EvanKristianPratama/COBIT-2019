@@ -25,10 +25,17 @@
                         </div>
                     </div>
                     <div>
-                        <a href="{{ route('assessment.show', $routeEvalId) }}"
-                            class="btn btn-light btn-sm rounded-pill px-3">
-                            <i class="fas fa-arrow-left me-2"></i>Back to Assessment
-                        </a>
+                        @can('assessments.view')
+                            <a href="{{ route('assessment.show', $routeEvalId) }}"
+                                class="btn btn-light btn-sm rounded-pill px-3">
+                                <i class="fas fa-arrow-left me-2"></i>Back to Assessment
+                            </a>
+                        @else
+                            <a href="{{ route('assessment.index') }}"
+                                class="btn btn-light btn-sm rounded-pill px-3">
+                                <i class="fas fa-arrow-left me-2"></i>Back to List
+                            </a>
+                        @endcan
                     </div>
                 </div>
             </div>
@@ -102,7 +109,8 @@
 
             // Configuration
             const Config = {
-                assessmentUrl: "{{ route('assessment.show', $routeEvalId) }}",
+                assessmentUrl: @json(auth()->user()?->can('assessments.view') ? route('assessment.show', $routeEvalId) : null),
+                summaryTemplateUrl: "{{ route('assessment.summary', ['evalId' => $routeEvalId, 'objectiveId' => '__OBJECTIVE__']) }}",
                 routeEvalId: "{{ $routeEvalId }}",
                 maxLevels: {
                     'EDM01': 4,
@@ -176,7 +184,9 @@
                     return (v === null || v === undefined || v === '' || isNaN(n)) ? null : n;
                 },
                 fmt: n => (Number(n) || 0).toFixed(2),
-                getLink: id => `${Config.assessmentUrl}#objective-${id}`,
+                getLink: id => Config.assessmentUrl
+                    ? `${Config.assessmentUrl}#objective-${id}`
+                    : Config.summaryTemplateUrl.replace('__OBJECTIVE__', encodeURIComponent(id)),
                 getDomain: id => (id || '').replace(/\d+/g, ''),
                 formatGap: n => {
                     if (n === null || n === undefined || isNaN(Number(n))) return '-';

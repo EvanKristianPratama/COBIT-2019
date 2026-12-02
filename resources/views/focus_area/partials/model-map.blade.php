@@ -2,7 +2,9 @@
     $coreUrl = $modelMap['core'] ? $modelLinks[$modelMap['core']->id] : $modelMap['libraryUrl'];
     $standardsUrl = $coreUrl.(str_contains($coreUrl, '?') ? '&' : '?').'component=policies';
     $designUrl = route('cobit.home');
-    $tailoredUrl = auth()->user()?->can('assessments.view') ? route('assessment.index') : $designUrl;
+    $tailoredUrl = (auth()->user()?->can('assessments.result.view') || auth()->user()?->can('assessments.view'))
+        ? route('assessment.index')
+        : $designUrl;
     $targetUrl = auth()->user()?->can('design-factors.view') ? route('target-capability.edit') : $designUrl;
 @endphp
 

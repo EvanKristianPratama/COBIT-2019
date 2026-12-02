@@ -27,7 +27,7 @@
                        target="_blank">
                         <i class="fas fa-file-pdf me-1"></i>Export PDF
                     </a>
-                    <a href="{{ route('assessment.report', $routeEvalId) }}" class="btn btn-light btn-sm rounded-pill px-3">
+                    <a href="{{ route(empty($isRaciScoped) ? 'assessment.report' : 'assessment.result', $routeEvalId) }}" class="btn btn-light btn-sm rounded-pill px-3">
                         <i class="fas fa-arrow-left me-2"></i>Back to Report
                     </a>
                 </div>
@@ -101,6 +101,8 @@
             </div>
         </div>
     </div>
+
+    @include('assessment.partials.raci-scope-notice')
 
     {{-- Toggle View Buttons --}}
     <div class="btn-group mb-4 shadow-sm w-100" role="group" aria-label="View toggle">

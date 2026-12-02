@@ -173,7 +173,10 @@ class InfoflowController extends Controller
     private function lockCobit5Flow(?MstPractice $practice): void
     {
         if ((string) $practice?->objective?->focusArea?->version === '5') {
-            abort_unless(request()->user()?->can('cobit.view'), 403);
+            abort_unless(
+                request()->user()?->can('cobit.view') && request()->user()?->can('design-factors.input'),
+                403
+            );
             abort_unless(Schema::hasColumn('mst_infoflowoutput', 'work_product_id') && Schema::hasColumn('mst_objective', 'cobit5_document'),
                 409, 'Aktifkan pembaruan database editor COBIT 5 terlebih dahulu.');
             MstObjective::whereKey($practice->objective_id)->lockForUpdate()->firstOrFail();

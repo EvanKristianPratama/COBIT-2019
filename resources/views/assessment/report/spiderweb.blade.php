@@ -306,8 +306,12 @@
                 ];
                 const color = palette[index % palette.length];
 
+                // I&T Maturity = average of non-zero GAMO scores (same as filter table)
+                const scores = Object.values(s.maturity_scores || {}).filter(v => v !== null && v !== undefined && v !== 0);
+                const maturity = scores.length > 0 ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2) : '-';
+
                 return {
-                    label: `${s.year} - ${s.scope_name} (${s.user_name})`,
+                    label: `${s.year} - ${s.scope_name} (I&T Maturity: ${maturity})`,
                     data: data,
                     fill: true,
                     backgroundColor: color + '1A', // 10% opacity

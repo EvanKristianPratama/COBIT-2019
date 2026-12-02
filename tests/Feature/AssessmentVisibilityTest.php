@@ -6,8 +6,10 @@ use App\Models\MstEval;
 use App\Models\User;
 use App\Services\Assessment\Access\AssessmentAccessService;
 use App\Services\Assessment\List\AssessmentListService;
+use App\Support\Authorization\PermissionCatalog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -37,6 +39,9 @@ class AssessmentVisibilityTest extends TestCase
         }
         (require database_path('migrations/2026_11_09_000001_add_show_on_user_page_to_mst_eval.php'))->up();
         (require database_path('migrations/2026_04_02_034817_create_permission_tables.php'))->up();
+        foreach (PermissionCatalog::all() as $permission) {
+            Permission::findOrCreate($permission, 'web');
+        }
         app(PermissionRegistrar::class)->forgetCachedPermissions();
         $this->withoutVite();
         DB::table('mst_organization')->insert(['organization_id' => 1, 'organization_name' => 'Organisasi A']);
@@ -72,7 +77,12 @@ class AssessmentVisibilityTest extends TestCase
     public function test_user_list_and_totals_include_only_visible_assessments(): void
     {
         DB::table('mst_eval')->where('eval_id', 2)->update(['show_on_user_page' => false]);
-        $data = app(AssessmentListService::class)->getIndexData(User::findOrFail(2));
+        // Detail access (assessments.view) is never granted to read-only Auditee profiles.
+        DB::table('users')->where('id', 2)->update(['access_profile' => 'assessor']);
+        $viewer = User::findOrFail(2);
+        $viewer->givePermissionTo([PermissionCatalog::AssessmentsResultView, PermissionCatalog::AssessmentsView]);
+
+        $data = app(AssessmentListService::class)->getIndexData($viewer);
 
         $this->assertSame([1], $data['myAssessments']->pluck('eval_id')->all());
         $this->assertSame([3], $data['assignedAssessments']->pluck('eval_id')->all());
@@ -80,7 +90,7 @@ class AssessmentVisibilityTest extends TestCase
         $this->assertSame(0, $data['finishedAssessments']);
         $this->assertSame(2, $data['draftAssessments']);
         $this->assertNotNull(MstEval::find(2));
-        $this->assertTrue(app(AssessmentAccessService::class)->canView(User::findOrFail(2), MstEval::findOrFail(2)));
+        $this->assertTrue(app(AssessmentAccessService::class)->canView($viewer, MstEval::findOrFail(2)));
     }
 
     public function test_hiding_all_assessments_produces_empty_lists_and_zero_totals(): void

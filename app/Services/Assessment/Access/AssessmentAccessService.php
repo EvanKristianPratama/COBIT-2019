@@ -36,23 +36,27 @@ class AssessmentAccessService
         });
     }
 
-    public function canView(User $user, MstEval $evaluation): bool
+    public function canViewResult(User $user, MstEval $evaluation): bool
     {
-        if (! $user->can('assessments.view')) {
+        if (! $user->can(PermissionCatalog::AssessmentsResultView) && ! $user->can(PermissionCatalog::AssessmentsView)) {
             return false;
         }
 
-        if ($user->isAdmin() || (string) $evaluation->user_id === (string) $user->id) {
-            return true;
+        return $this->hasEvaluationAccess($user, $evaluation);
+    }
+
+    public function canView(User $user, MstEval $evaluation): bool
+    {
+        if (! $user->can(PermissionCatalog::AssessmentsView)) {
+            return false;
         }
 
-        return $this->assignmentFor($user, $evaluation) !== null
-            || $this->belongsToUserOrganizations($user, $evaluation);
+        return $this->hasEvaluationAccess($user, $evaluation);
     }
 
     public function canManage(User $user, MstEval $evaluation): bool
     {
-        if (! $user->can('assessments.input')) {
+        if (! $user->can(PermissionCatalog::AssessmentsInput)) {
             return false;
         }
 
@@ -67,6 +71,16 @@ class AssessmentAccessService
         }
 
         return $this->belongsToUserOrganizations($user, $evaluation);
+    }
+
+    private function hasEvaluationAccess(User $user, MstEval $evaluation): bool
+    {
+        if ($user->isAdmin() || (string) $evaluation->user_id === (string) $user->id) {
+            return true;
+        }
+
+        return $this->assignmentFor($user, $evaluation) !== null
+            || $this->belongsToUserOrganizations($user, $evaluation);
     }
 
     public function findManagedScope(int $scopeId, User $user): ?TrsScoping

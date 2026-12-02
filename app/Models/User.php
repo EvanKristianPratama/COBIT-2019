@@ -75,6 +75,17 @@ class User extends Authenticatable
             ->orderBy('organization_name');
     }
 
+    /**
+     * COBIT 2019 roles (mst_roles) held by this user; drives RACI-based activity visibility.
+     */
+    public function cobitRoles(): BelongsToMany
+    {
+        return $this->belongsToMany(MstRoles::class, 'trs_usercobitrole', 'user_id', 'role_id')
+            ->withPivot('assigned_by')
+            ->withTimestamps()
+            ->orderBy('mst_roles.role_id');
+    }
+
     public function systemRole(): UserRole
     {
         return UserRole::tryFrom((string) $this->role) ?? UserRole::User;

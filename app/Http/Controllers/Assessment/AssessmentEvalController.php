@@ -234,7 +234,7 @@ class AssessmentEvalController extends Controller
             if (! $evaluation) {
                 return response()->json(['success' => false, 'message' => 'Assessment not found'], 404);
             }
-            if (! $this->assessmentAccessService->canView(Auth::user(), $evaluation)) {
+            if (! $this->assessmentAccessService->canViewResult(Auth::user(), $evaluation)) {
                 return response()->json(['success' => false, 'message' => 'Access denied'], 403);
             }
 

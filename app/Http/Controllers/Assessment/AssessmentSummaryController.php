@@ -8,6 +8,8 @@ use App\Models\MstEval;
 use App\Services\Assessment\Access\AssessmentAccessService;
 use App\Services\Assessment\Summary\AssessmentSummaryService;
 use App\Services\Assessment\Eval\EvaluationReadService;
+use App\Services\CobitRole\ActivityVisibility;
+use App\Services\CobitRole\CobitRoleAccessService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Auth;
 
@@ -16,18 +18,19 @@ class AssessmentSummaryController extends Controller
     public function __construct(
         private readonly AssessmentSummaryService $assessmentSummaryService,
         private readonly AssessmentAccessService $assessmentAccessService,
-        private readonly EvaluationReadService $evaluationReader
+        private readonly EvaluationReadService $evaluationReader,
+        private readonly CobitRoleAccessService $cobitRoleAccess
     ) {
     }
 
     public function summary($evalId, $objectiveId = null)
     {
         $evaluation = $this->resolveEvaluation($evalId);
-        if (! $this->assessmentAccessService->canView(Auth::user(), $evaluation)) {
+        if (! $this->assessmentAccessService->canViewResult(Auth::user(), $evaluation)) {
             return redirect()->route('assessment.index')->withErrors(['error' => 'Access denied']);
         }
 
-        $data = $this->assessmentSummaryService->getSummary($evaluation, $objectiveId);
+        $data = $this->assessmentSummaryService->getSummary($evaluation, $objectiveId, $this->activityVisibility());
         $roadmap = $this->assessmentSummaryService->getRoadmapTargetCapability($objectiveId, $evaluation->organization_id);
         $canManageAssessment = $this->assessmentAccessService->canManage(Auth::user(), $evaluation);
 
@@ -49,7 +52,7 @@ class AssessmentSummaryController extends Controller
     public function getNote($evalId)
     {
         $evaluation = $this->resolveEvaluation($evalId);
-        if (! $this->assessmentAccessService->canView(Auth::user(), $evaluation)) {
+        if (! $this->assessmentAccessService->canViewResult(Auth::user(), $evaluation)) {
             return redirect()->route('assessment.index')->withErrors(['error' => 'Access denied']);
         }
 
@@ -59,13 +62,13 @@ class AssessmentSummaryController extends Controller
     public function summaryPdf(\Illuminate\Http\Request $request, $evalId, $objectiveId = null)
     {
         $evaluation = $this->resolveEvaluation($evalId);
-        if (! $this->assessmentAccessService->canView(Auth::user(), $evaluation)) {
+        if (! $this->assessmentAccessService->canViewResult(Auth::user(), $evaluation)) {
             return redirect()->route('assessment.index')->withErrors(['error' => 'Access denied']);
         }
 
         $this->preparePdfRuntime();
 
-        $data = $this->assessmentSummaryService->getSummary($evaluation, $objectiveId);
+        $data = $this->assessmentSummaryService->getSummary($evaluation, $objectiveId, $this->activityVisibility());
         $roadmap = $this->assessmentSummaryService->getRoadmapTargetCapability($objectiveId, $evaluation->organization_id);
         
         $includeRoadmap = $request->input('include_roadmap', '1') == '1';
@@ -82,11 +85,11 @@ class AssessmentSummaryController extends Controller
     public function summaryJson(\Illuminate\Http\Request $request, $evalId, $objectiveId = null)
     {
         $evaluation = $this->resolveEvaluation($evalId);
-        if (! $this->assessmentAccessService->canView(Auth::user(), $evaluation)) {
+        if (! $this->assessmentAccessService->canViewResult(Auth::user(), $evaluation)) {
             return response()->json(['error' => 'Access denied'], 403);
         }
 
-        $data = $this->assessmentSummaryService->getSummary($evaluation, $objectiveId);
+        $data = $this->assessmentSummaryService->getSummary($evaluation, $objectiveId, $this->activityVisibility());
         $roadmap = $this->assessmentSummaryService->getRoadmapTargetCapability($objectiveId, $evaluation->organization_id);
         
         $includeRoadmap = $request->input('include_roadmap', '1') == '1';
@@ -98,13 +101,13 @@ class AssessmentSummaryController extends Controller
     public function summaryDetailPdf(\Illuminate\Http\Request $request, $evalId, $objectiveId = null)
     {
         $evaluation = $this->resolveEvaluation($evalId);
-        if (! $this->assessmentAccessService->canView(Auth::user(), $evaluation)) {
+        if (! $this->assessmentAccessService->canViewResult(Auth::user(), $evaluation)) {
             return redirect()->route('assessment.index')->withErrors(['error' => 'Access denied']);
         }
 
         $this->preparePdfRuntime();
 
-        $data = $this->assessmentSummaryService->getSummary($evaluation, $objectiveId);
+        $data = $this->assessmentSummaryService->getSummary($evaluation, $objectiveId, $this->activityVisibility());
         $roadmap = $this->assessmentSummaryService->getRoadmapTargetCapability($objectiveId, $evaluation->organization_id);
         
         $includeRoadmap = $request->input('include_roadmap', '1') == '1';
@@ -125,6 +128,11 @@ class AssessmentSummaryController extends Controller
         abort_if(! $evaluation, 404);
 
         return $evaluation;
+    }
+
+    private function activityVisibility(): ActivityVisibility
+    {
+        return $this->cobitRoleAccess->activityVisibilityFor(Auth::user());
     }
 
     private function preparePdfRuntime(): void

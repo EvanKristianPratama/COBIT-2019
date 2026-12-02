@@ -5,6 +5,7 @@ namespace App\Services\Assessment\Export;
 use App\Models\MstObjective;
 use App\Services\Assessment\Report\ActivityReportService;
 use App\Services\Assessment\Scoring\ObjectiveAssessmentService;
+use App\Services\CobitRole\ActivityVisibility;
 use Illuminate\Support\Collection;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -19,21 +20,22 @@ class GamoExcelExport
         private readonly ObjectiveAssessmentService $scoring,
     ) {}
 
-    public function build(Collection $objectives, Collection $activityData): Spreadsheet
+    public function build(Collection $objectives, Collection $activityData, ?ActivityVisibility $visibility = null): Spreadsheet
     {
+        $visibility ??= ActivityVisibility::all();
         $book = new Spreadsheet();
         $book->getDefaultStyle()->getFont()->setName('Arial')->setSize(10);
         $book->getDefaultStyle()->getAlignment()->setVertical(Alignment::VERTICAL_TOP)->setWrapText(true);
 
         foreach ($objectives->values() as $index => $objective) {
             $sheet = $index === 0 ? $book->getActiveSheet() : $book->createSheet();
-            $this->populateSheet($sheet, $objective, $activityData);
+            $this->populateSheet($sheet, $objective, $activityData, $visibility);
         }
 
         return $book;
     }
 
-    private function populateSheet(Worksheet $sheet, MstObjective $objective, Collection $activityData): void
+    private function populateSheet(Worksheet $sheet, MstObjective $objective, Collection $activityData, ActivityVisibility $visibility): void
     {
         $sheet->setTitle(substr($objective->objective_id, 0, 31));
         foreach (['A' => 7, 'B' => 16, 'C' => 28, 'D' => 52, 'E' => 16, 'F' => 45, 'G' => 35, 'H' => 40] as $column => $width) {
@@ -100,7 +102,7 @@ class GamoExcelExport
 
         $levels = [];
         foreach ($objective->practices as $practice) {
-            foreach ($practice->activities as $activity) {
+            foreach ($visibility->filter($practice->activities) as $activity) {
                 $level = (int) $activity->capability_lvl;
                 if ($level >= 2 && $level <= 5) {
                     $levels[$level][$practice->practice_id]['practice'] = $practice;

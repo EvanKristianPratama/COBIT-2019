@@ -3,13 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\CobitRole\CobitRoleAccessService;
 use App\Support\Authorization\PermissionCatalog;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 
 class HomeController extends Controller
 {
-    public function index(): View
+    public function index(CobitRoleAccessService $cobitRoleAccess): View
     {
         /** @var User $user */
         $user = Auth::user();
@@ -18,6 +19,9 @@ class HomeController extends Controller
         return view('home', [
             'user' => $user,
             'approvalPending' => $approvalPending,
+            'cobitRoleSummary' => ! $approvalPending && $cobitRoleAccess->isRaciScoped($user)
+                ? $cobitRoleAccess->summaryFor($user)
+                : null,
             'modules' => collect($approvalPending ? [] : $this->buildModules($user))
                 ->filter(fn (array $module): bool => $module['visible'])
                 ->values(),
@@ -44,7 +48,7 @@ class HomeController extends Controller
                 'route' => route('cobit.home'),
                 'icon' => 'fas fa-cogs',
                 'icon_class' => 'bg-soft-red',
-                'visible' => $this->hasAccess($user, PermissionCatalog::CobitView),
+                'visible' => $this->hasAccess($user, PermissionCatalog::DesignFactorsView),
             ],
             [
                 'title' => 'Assessment Maturity & Capability',
@@ -52,7 +56,8 @@ class HomeController extends Controller
                 'route' => route('assessment.index'),
                 'icon' => 'fas fa-clipboard-check',
                 'icon_class' => 'bg-soft-blue',
-                'visible' => $this->hasAccess($user, PermissionCatalog::AssessmentsView),
+                'visible' => $this->hasAccess($user, PermissionCatalog::AssessmentsResultView)
+                    || $this->hasAccess($user, PermissionCatalog::AssessmentsView),
             ],
             [
                 'title' => 'Spreadsheet Tools',
@@ -60,7 +65,7 @@ class HomeController extends Controller
                 'route' => route('spreadsheet.index'),
                 'icon' => 'fas fa-table',
                 'icon_class' => 'bg-soft-green',
-                'visible' => true,
+                'visible' => $this->hasAccess($user, PermissionCatalog::SpreadsheetUse),
             ],
         ];
     }

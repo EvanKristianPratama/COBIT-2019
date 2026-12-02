@@ -12,6 +12,7 @@ use App\Models\TrsSummaryReport;
 use App\Services\Assessment\Scoring\ObjectiveAssessmentService;
 use App\Services\Assessment\Target\TargetCapabilityService;
 use App\Services\Cobit\CobitCoreModelService;
+use App\Services\CobitRole\ActivityVisibility;
 
 class AssessmentSummaryService
 {
@@ -22,10 +23,13 @@ class AssessmentSummaryService
     }
 
     /**
+     * Scores always use every activity (company result); $visibility only hides activity-level detail.
+     *
      * @return array<string, mixed>
      */
-    public function getSummary(MstEval $evaluation, ?string $objectiveId = null): array
+    public function getSummary(MstEval $evaluation, ?string $objectiveId = null, ?ActivityVisibility $visibility = null): array
     {
+        $visibility ??= ActivityVisibility::all();
         $evalId = $evaluation->eval_id;
         $scopedObjectiveIds = $this->getScopedObjectiveIds($evaluation);
         $focusAreaId = $evaluation->focus_area_id ?: 1;
@@ -90,7 +94,7 @@ class AssessmentSummaryService
             ->keyBy('activity_id');
         $targetCapabilityMap = $this->targetCapabilities->fetchTargetCapabilities($evaluation);
 
-        $objectives->map(function ($objective) use ($activityData, $maxLevels, $mappedEvidence, $targetCapabilityMap, $savedNotes) {
+        $objectives->map(function ($objective) use ($activityData, $maxLevels, $mappedEvidence, $targetCapabilityMap, $savedNotes, $visibility) {
             $metrics = $this->objectiveAssessment->calculateObjectiveAssessmentMetrics($objective, $activityData);
 
             $objective->current_score = $metrics['final_level'];
@@ -107,6 +111,8 @@ class AssessmentSummaryService
             $objectiveEvidenceKeys = [];
             $objectivePolicyList = [];
             $objectiveExecutionList = [];
+
+            $visibility->pruneObjective($objective);
 
             foreach ($objective->practices as $practice) {
                 $practicePolicyList = [];
@@ -170,7 +176,9 @@ class AssessmentSummaryService
             return $objective;
         });
 
-        return compact('evaluation', 'objectives', 'targetCapabilityMap');
+        $isRaciScoped = $visibility->isRestricted();
+
+        return compact('evaluation', 'objectives', 'targetCapabilityMap', 'isRaciScoped');
     }
 
     /**

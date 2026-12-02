@@ -146,4 +146,10 @@
             <div class="invalid-feedback d-block">{{ $errorSource->first('organization_ids.*') }}</div>
         @endif
     </div>
+
+    @include('admin.users.partials.cobit-role-fields', [
+        'prefix' => $prefix,
+        'user' => $user,
+        'errorSource' => $errorSource,
+    ])
 </div>

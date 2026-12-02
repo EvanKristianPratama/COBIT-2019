@@ -35,6 +35,8 @@ class UpdateUserRequest extends FormRequest
             'jabatan' => ['required', 'string', 'max:255'],
             'organization_ids' => ['required', 'array', 'min:1'],
             'organization_ids.*' => ['integer', 'exists:mst_organization,organization_id'],
+            'cobit_role_ids' => ['nullable', 'array'],
+            'cobit_role_ids.*' => ['integer', 'exists:mst_roles,role_id'],
         ];
     }
 }

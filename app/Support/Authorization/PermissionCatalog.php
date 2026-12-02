@@ -9,8 +9,10 @@ final class PermissionCatalog
     public const CobitView = 'cobit.view';
     public const DesignFactorsView = 'design-factors.view';
     public const DesignFactorsInput = 'design-factors.input';
+    public const AssessmentsResultView = 'assessments.result.view';
     public const AssessmentsView = 'assessments.view';
     public const AssessmentsInput = 'assessments.input';
+    public const SpreadsheetUse = 'spreadsheet.use';
 
     /**
      * @return list<string>
@@ -23,8 +25,10 @@ final class PermissionCatalog
             self::CobitView,
             self::DesignFactorsView,
             self::DesignFactorsInput,
+            self::AssessmentsResultView,
             self::AssessmentsView,
             self::AssessmentsInput,
+            self::SpreadsheetUse,
         ];
     }
 
@@ -42,6 +46,25 @@ final class PermissionCatalog
             self::CobitView,
             self::DesignFactorsView,
             self::DesignFactorsInput,
+            self::AssessmentsResultView,
+            self::AssessmentsView,
+            self::AssessmentsInput,
+            self::SpreadsheetUse,
+        ];
+    }
+
+    /**
+     * Abilities a read-only Auditee profile can never hold: writes/admin, plus the assessment
+     * detail & evidence page, which shows every activity and would bypass the COBIT RACI filter.
+     *
+     * @return list<string>
+     */
+    public static function readOnlyBlocked(): array
+    {
+        return [
+            self::UsersManage,
+            self::RolesManage,
+            self::DesignFactorsInput,
             self::AssessmentsView,
             self::AssessmentsInput,
         ];
@@ -58,8 +81,10 @@ final class PermissionCatalog
             self::CobitView => 'Lihat COBIT Component',
             self::DesignFactorsView => 'Lihat Design Factor',
             self::DesignFactorsInput => 'Input Design Factor',
-            self::AssessmentsView => 'Lihat Assessment',
+            self::AssessmentsResultView => 'Lihat Hasil Assessment',
+            self::AssessmentsView => 'Lihat Detail & Evidence Assessment',
             self::AssessmentsInput => 'Input Assessment',
+            self::SpreadsheetUse => 'Gunakan Spreadsheet Tools',
         ];
     }
 }

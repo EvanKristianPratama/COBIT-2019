@@ -44,6 +44,8 @@
             </div>
         </div>
 
+        @include('assessment.partials.raci-scope-notice')
+
         @foreach ($objectives as $objective)
             <div class="mb-5">
                 {{-- 1. Header Bar --}}

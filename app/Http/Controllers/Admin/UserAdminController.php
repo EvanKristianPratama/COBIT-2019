@@ -9,6 +9,8 @@ use App\Models\MstOrganization;
 use App\Models\User;
 use App\Services\Auth\UserAuthorizationService;
 use App\Services\Auth\UserOrganizationService;
+use App\Services\CobitRole\CobitRoleAccessService;
+use App\Services\CobitRole\CobitRoleRaciService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +22,9 @@ class UserAdminController extends Controller
 {
     public function __construct(
         private readonly UserAuthorizationService $userAuthorizationService,
-        private readonly UserOrganizationService $userOrganizationService
+        private readonly UserOrganizationService $userOrganizationService,
+        private readonly CobitRoleAccessService $cobitRoleAccess,
+        private readonly CobitRoleRaciService $cobitRoleRaci
     ) {
         $this->middleware('auth');
     }
@@ -38,7 +42,7 @@ class UserAdminController extends Controller
             ->get(['organization_id', 'organization_name']);
 
         $users = User::query()
-            ->with(['organizations', 'primaryOrganization'])
+            ->with(['organizations', 'primaryOrganization', 'cobitRoles'])
             ->orderByDesc('isActivated')
             ->orderBy('name')
             ->get();
@@ -57,7 +61,9 @@ class UserAdminController extends Controller
             'multi_org' => $managedUsers->filter(fn (User $user): bool => $user->organizationCount() > 1)->count(),
         ];
 
-        return view('admin.users.users', compact('pendingUsers', 'activatedUsers', 'deactivatedUsers', 'stats', 'organizationCatalog'));
+        return view('admin.users.users', compact('pendingUsers', 'activatedUsers', 'deactivatedUsers', 'stats', 'organizationCatalog') + [
+            'cobitRoleCatalog' => $this->cobitRoleRaci->roles(),
+        ]);
     }
 
     public function store(StoreUserRequest $request)
@@ -87,6 +93,7 @@ class UserAdminController extends Controller
                 Auth::user()
             );
 
+            $this->cobitRoleAccess->syncRoles($user, $validated['cobit_role_ids'] ?? [], Auth::user());
             $this->userAuthorizationService->sync($user);
         });
 
@@ -121,6 +128,7 @@ class UserAdminController extends Controller
                 $user->rawOrganizationId()
             );
 
+            $this->cobitRoleAccess->syncRoles($user, $validated['cobit_role_ids'] ?? [], Auth::user());
             $this->userAuthorizationService->sync($user);
         });
 

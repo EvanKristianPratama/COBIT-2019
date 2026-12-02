@@ -11,16 +11,21 @@ class AssessmentObjectiveService
     {
         $objectives = \App\Models\MstObjective::where('focus_area_id', $focusAreaId ?: 1)
             ->with(['practices.activities'])->get();
+
+        return $objectives->sortBy(fn ($obj) => self::domainSortKey($obj->objective_id))->values();
+    }
+
+    /**
+     * Sort key that orders GAMOs EDM → APO → BAI → DSS → MEA, then by id.
+     */
+    public static function domainSortKey(string $objectiveId): string
+    {
         $domainOrder = ['EDM' => 1, 'APO' => 2, 'BAI' => 3, 'DSS' => 4, 'MEA' => 5];
+        $prefix = preg_replace('/[0-9]+/', '', $objectiveId);
+        if (empty($prefix)) {
+            $prefix = substr($objectiveId, 0, 3);
+        }
 
-        return $objectives->sortBy(function ($obj) use ($domainOrder) {
-            $prefix = preg_replace('/[0-9]+/', '', $obj->objective_id);
-            if (empty($prefix)) {
-                $prefix = substr($obj->objective_id, 0, 3);
-            }
-            $rank = $domainOrder[$prefix] ?? 99;
-
-            return sprintf('%02d_%s', $rank, $obj->objective_id);
-        })->values();
+        return sprintf('%02d_%s', $domainOrder[$prefix] ?? 99, $objectiveId);
     }
 }

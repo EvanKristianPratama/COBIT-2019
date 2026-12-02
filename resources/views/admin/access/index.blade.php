@@ -124,7 +124,7 @@
                                                     $profileHasPermission = in_array($permissionOption['permission'], $accessProfileSummary['permissions'], true);
                                                     $permissionFieldId = 'profile-' . $accessProfileSummary['key'] . '-' . str_replace(['.', '_'], '-', $permissionOption['permission']);
                                                     $fixedAuditeePermission = $accessProfileSummary['key'] === 'viewer'
-                                                        && in_array($permissionOption['permission'], ['assessments.view', 'assessments.input'], true);
+                                                        && in_array($permissionOption['permission'], \App\Support\Authorization\PermissionCatalog::readOnlyBlocked(), true);
                                                 @endphp
                                                 <div class="form-check">
                                                     <input
@@ -144,7 +144,7 @@
                                         </div>
 
                                         @if ($accessProfileSummary['key'] === 'viewer')
-                                            <div class="small text-muted mb-3">Akses assessment untuk Auditee selalu baca saja.</div>
+                                            <div class="small text-muted mb-3">Auditee bersifat baca saja (input dan Detail & Evidence selalu dinonaktifkan; detail activity dibuka lewat Hasil sesuai RACI role COBIT).</div>
                                         @endif
 
                                         <button type="submit" class="btn btn-sm btn-primary w-100">

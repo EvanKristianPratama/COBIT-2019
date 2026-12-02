@@ -20,6 +20,13 @@
     @endif
 
     @unless ($approvalPending)
+      @if ($cobitRoleSummary)
+        <x-cobit-role-card class="mb-3"
+          :roles="$cobitRoleSummary['roles']"
+          :design-factors="$cobitRoleSummary['design_factors']"
+          :gamo-count="$cobitRoleSummary['gamo_count']" />
+      @endif
+
       <div class="row g-3 home-tool-grid">
         @forelse ($modules as $module)
           <div class="col-md-6 col-xl-3">

@@ -91,7 +91,7 @@ class AccessProfilePermissionService
                 $map[$key] = $profile->enum()?->defaultPermissions() ?? [];
             }
 
-            $map[$key] = $this->normalizeAssessmentPermissions($key, $map[$key]);
+            $map[$key] = $this->normalizeProfilePermissions($key, $map[$key]);
         }
 
         $this->permissionMap = $map;
@@ -104,7 +104,7 @@ class AccessProfilePermissionService
      */
     public function replacePermissions(MstAccessProfile $profile, array $permissions): void
     {
-        $normalizedPermissions = collect($this->normalizeAssessmentPermissions((string) $profile->access_profile_key, $permissions))
+        $normalizedPermissions = collect($this->normalizeProfilePermissions((string) $profile->access_profile_key, $permissions))
             ->filter(fn (?string $permission): bool => in_array((string) $permission, PermissionCatalog::profileAssignable(), true))
             ->unique()
             ->values();
@@ -134,18 +134,20 @@ class AccessProfilePermissionService
     }
 
     /**
+     * Ensure read-only profiles never retain mutating permissions even if forged in requests or legacy rows.
+     *
      * @param  list<string>  $permissions
      * @return list<string>
      */
-    private function normalizeAssessmentPermissions(string $profileKey, array $permissions): array
+    private function normalizeProfilePermissions(string $profileKey, array $permissions): array
     {
         if ($profileKey !== UserAccessProfile::Viewer->value) {
             return $permissions;
         }
 
-        return array_values(array_unique([
-            ...array_diff($permissions, [PermissionCatalog::AssessmentsInput]),
-            PermissionCatalog::AssessmentsView,
-        ]));
+        return array_values(array_unique(array_diff(
+            $permissions,
+            PermissionCatalog::readOnlyBlocked()
+        )));
     }
 }

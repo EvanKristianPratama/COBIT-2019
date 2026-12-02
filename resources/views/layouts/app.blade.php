@@ -612,9 +612,15 @@
                     'target-maturity.*'
                 );
                 $approvalPending = $authUser->requiresAdminApproval();
-                $canAccessCobit = ! $approvalPending && ($authUser->isAdmin() || $authUser->can(\App\Support\Authorization\PermissionCatalog::CobitView));
-                $canAccessAssessments = ! $approvalPending && ($authUser->isAdmin() || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsView));
-                $canAccessSpreadsheet = ! $approvalPending;
+                $canAccessCobitComponent = ! $approvalPending && ($authUser->isAdmin() || $authUser->can(\App\Support\Authorization\PermissionCatalog::CobitView));
+                $canAccessDesignFactor = ! $approvalPending && ($authUser->isAdmin() || $authUser->can(\App\Support\Authorization\PermissionCatalog::DesignFactorsView));
+                $canAccessAssessmentResults = ! $approvalPending && (
+                    $authUser->isAdmin()
+                    || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsResultView)
+                    || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsView)
+                );
+                $canAccessAssessmentDetails = ! $approvalPending && ($authUser->isAdmin() || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsView));
+                $canAccessSpreadsheet = ! $approvalPending && ($authUser->isAdmin() || $authUser->can(\App\Support\Authorization\PermissionCatalog::SpreadsheetUse));
             @endphp
             @unless($hideBreadcrumb)
                 <div class="breadcrumb-wrapper">
@@ -630,7 +636,7 @@
                                         <i class="fas fa-home"></i> Home
                                     </a>
                                 </li>
-                                @if($canAccessCobit)
+                                @if($canAccessCobitComponent)
                                     <li class="breadcrumb-item">
                                         <a
                                             href="{{ $disableBreadcrumbClick ? '#' : route('focus-areas.index') }}"
@@ -645,6 +651,8 @@
                                             <i class="fas fa-code-branch"></i> GAMO Mapping Evolution
                                         </li>
                                     @endif
+                                @endif
+                                @if($canAccessDesignFactor)
                                     <li class="breadcrumb-item">
                                         <a
                                             href="{{ $disableBreadcrumbClick ? '#' : route('cobit.home') }}"
@@ -660,7 +668,7 @@
                                         </li>
                                     @endif
                                 @endif
-                                @if($canAccessAssessments)
+                                @if($canAccessAssessmentResults)
                                     <li class="breadcrumb-item">
                                         <a
                                             href="{{ $disableBreadcrumbClick ? '#' : route('assessment.index') }}"
@@ -670,6 +678,8 @@
                                             <i class="fas fa-clipboard-check"></i> Assessment Maturity & Capability
                                         </a>
                                     </li>
+                                @endif
+                                @if($canAccessAssessmentDetails)
                                     <li class="breadcrumb-item">
                                         <a
                                             href="{{ $disableBreadcrumbClick ? '#' : route('master-evidence.index') }}"
@@ -741,7 +751,7 @@
                                 <i class="fas fa-home me-2"></i> Home
                             </a>
                         </li>
-                        @if($canAccessCobit)
+                        @if($canAccessCobitComponent)
                             <li class="nav-item">
                                 <a class="nav-link {{ (Route::is('focus-areas.*') || Route::is('cobit_component.*')) && !Route::is('cobit.evolution') ? 'active' : '' }}" href="{{ route('focus-areas.index') }}">
                                     <i class="fas fa-book me-2"></i> Governance System Component
@@ -752,6 +762,8 @@
                                     <i class="fas fa-code-branch me-2 text-warning"></i> COBIT GAMO Mapping Evolution
                                 </a>
                             </li>
+                        @endif
+                        @if($canAccessDesignFactor)
                             <li class="nav-item">
                                 <a class="nav-link d-flex align-items-center justify-content-between {{ Route::is('cobit.home', 'cobit.design-factors.*', 'cobit5.scope.*') ? 'active' : '' }}" 
                                    data-bs-toggle="collapse" href="#designFactorMenu" role="button" 
@@ -776,12 +788,21 @@
                                 </div>
                             </li>
                         @endif
-                        @if($canAccessAssessments)
+                        @if($canAccessAssessmentResults)
                             <li class="nav-item">
                                 <a class="nav-link" href="{{ route('assessment.index') }}">
                                     <i class="fas fa-clipboard-check me-2"></i> Assessment
                                 </a>
                             </li>
+                        @endif
+                        @if($canAccessCobitComponent || $canAccessAssessmentResults)
+                            <li class="nav-item">
+                                <a class="nav-link {{ Route::is('cobit-roles.*') ? 'active' : '' }}" href="{{ route('cobit-roles.index') }}">
+                                    <i class="fas fa-user-tag me-2"></i> Role COBIT & RACI
+                                </a>
+                            </li>
+                        @endif
+                        @if($canAccessAssessmentDetails)
                             <li class="nav-item">
                                 <a class="nav-link {{ Route::is('master-evidence.*') ? 'active' : '' }}" href="{{ route('master-evidence.index') }}">
                                     <i class="fas fa-folder-open me-2"></i> Master Evidence

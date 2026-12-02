@@ -10,6 +10,7 @@ use App\Models\TrsDomain;
 use App\Services\Assessment\Scoring\ObjectiveAssessmentService;
 use App\Services\Assessment\Scoring\AssessmentRatingService;
 use App\Services\Assessment\Target\TargetCapabilityService;
+use App\Services\CobitRole\ActivityVisibility;
 use InvalidArgumentException;
 
 class ActivityReportService
@@ -24,8 +25,9 @@ class ActivityReportService
     /**
      * @return array<string, mixed>
      */
-    public function build(MstEval $evaluation, string $objectiveId, $filterLevel = null): array
+    public function build(MstEval $evaluation, string $objectiveId, $filterLevel = null, ?ActivityVisibility $visibility = null): array
     {
+        $visibility ??= ActivityVisibility::all();
         $evalId = $evaluation->eval_id;
         $owner = $evaluation->relationLoaded('user') ? $evaluation->user : $evaluation->user()->first();
         $organization = $evaluation->relationLoaded('organization')
@@ -77,7 +79,10 @@ class ActivityReportService
             $reports = [];
             foreach ($scopedObjectiveIds as $subObjectiveId) {
                 try {
-                    $reports[] = $this->buildSingle($evaluation, $subObjectiveId, $filterLevel, $organization);
+                    $report = $this->buildSingle($evaluation, $subObjectiveId, $filterLevel, $organization, $visibility);
+                    if (! $visibility->isRestricted() || $report['activityData'] !== []) {
+                        $reports[] = $report;
+                    }
                 } catch (\Exception $e) {
                     \Illuminate\Support\Facades\Log::warning("Failed to build report for objective $subObjectiveId: " . $e->getMessage());
                 }
@@ -93,7 +98,7 @@ class ActivityReportService
             ];
         }
 
-        $singleReport = $this->buildSingle($evaluation, $objectiveId, $filterLevel, $organization);
+        $singleReport = $this->buildSingle($evaluation, $objectiveId, $filterLevel, $organization, $visibility);
         return array_merge([
             'is_all' => false,
             'evaluation' => $evaluation,
@@ -106,7 +111,7 @@ class ActivityReportService
     /**
      * Build report for a single objective
      */
-    private function buildSingle(MstEval $evaluation, string $objectiveId, $filterLevel = null, $organization = 'N/A'): array
+    private function buildSingle(MstEval $evaluation, string $objectiveId, $filterLevel = null, $organization = 'N/A', ?ActivityVisibility $visibility = null): array
     {
         $evalId = $evaluation->eval_id;
 
@@ -157,6 +162,10 @@ class ActivityReportService
             foreach ($practice->activities as $activity) {
                 $capabilityLevel = $activity->capability_lvl ?? $activity->capability_level ?? '';
                 if ($filterLevel && (string) $capabilityLevel !== (string) $filterLevel) {
+                    continue;
+                }
+
+                if ($visibility && ! $visibility->allows($activity->activity_id)) {
                     continue;
                 }
 

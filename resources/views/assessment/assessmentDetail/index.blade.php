@@ -209,10 +209,13 @@
         <div class="row" id="diagram-standalone-row" style="display: none;">
             <div class="col-12">
                 <div class="diagram-standalone-wrapper" id="diagram-standalone-wrapper">
-                    <div class="recap-standalone-header">
+                    <div class="recap-standalone-header d-flex justify-content-between align-items-center">
                         <div>
                             <h5 class="recap-title">Spider Web Diagram</h5>
                         </div>
+                        <button type="button" class="btn btn-sm btn-outline-primary" id="btn-export-diagram-png">
+                            <i class="fas fa-image me-1"></i>Export as PNG
+                        </button>
                     </div>
                     <div id="diagram-standalone-body"></div>
                     <div id="diagram-maturity-container" class="text-center mt-4 pb-4" style="display: none;">
@@ -1281,6 +1284,44 @@
         // Target capability map keyed by GAMO (only when assessment year matches Target Capability year)
         window.TARGET_CAPABILITY_MAP = {!! json_encode($targetCapabilityMap ?? []) !!};
         const spiderDiagramClientName = @json($evaluation->organization->organization_name ?? 'N/A');
+
+        // Export spider web diagram as PNG (white background, includes maturity score)
+        document.addEventListener('click', (e) => {
+            const btn = e.target.closest('#btn-export-diagram-png');
+            if (!btn) return;
+
+            const source = document.getElementById('diagramRadarChart');
+            if (!source) return;
+
+            const scoreEl = document.getElementById('diagram-maturity-value');
+            const score = scoreEl ? scoreEl.textContent.trim() : '';
+            const scale = source.width / (source.clientWidth || source.width);
+            const footer = score ? Math.round(110 * scale) : 0;
+
+            const out = document.createElement('canvas');
+            out.width = source.width;
+            out.height = source.height + footer;
+            const c = out.getContext('2d');
+            c.fillStyle = '#ffffff';
+            c.fillRect(0, 0, out.width, out.height);
+            c.drawImage(source, 0, 0);
+
+            if (score) {
+                c.textAlign = 'center';
+                c.fillStyle = '#6c757d';
+                c.font = `${18 * scale}px Arial, sans-serif`;
+                c.fillText('I&T Maturity Score', out.width / 2, source.height + 30 * scale);
+                c.fillStyle = '#2563eb';
+                c.font = `bold ${48 * scale}px Arial, sans-serif`;
+                c.fillText(score, out.width / 2, source.height + 90 * scale);
+            }
+
+            const link = document.createElement('a');
+            const safeName = String(spiderDiagramClientName).replace(/[^\w-]+/g, '_');
+            link.download = `spider-web-diagram-${safeName}.png`;
+            link.href = out.toDataURL('image/png');
+            link.click();
+        });
         class COBITAssessmentManager {
             constructor(evalId, status = 'draft', canManageAssessment = false) {
                 this.assessmentData = {};
