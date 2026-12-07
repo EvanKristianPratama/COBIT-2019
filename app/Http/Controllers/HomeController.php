@@ -57,7 +57,8 @@ class HomeController extends Controller
                 'icon' => 'fas fa-clipboard-check',
                 'icon_class' => 'bg-soft-blue',
                 'visible' => $this->hasAccess($user, PermissionCatalog::AssessmentsResultView)
-                    || $this->hasAccess($user, PermissionCatalog::AssessmentsView),
+                    || $this->hasAccess($user, PermissionCatalog::AssessmentsView)
+                    || $this->hasAccess($user, PermissionCatalog::AssessmentsSelfAssess),
             ],
             [
                 'title' => 'Spreadsheet Tools',

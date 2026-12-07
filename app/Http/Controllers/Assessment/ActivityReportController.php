@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Assessment\Access\AssessmentAccessService;
 use App\Services\Assessment\Report\ActivityReportService;
 use App\Services\Assessment\Eval\EvaluationReadService;
-use App\Services\CobitRole\CobitRoleAccessService;
+use App\Services\CobitRole\ActivityVisibility;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,8 +18,7 @@ class ActivityReportController extends Controller
     public function __construct(
         protected EvaluationReadService $evaluationReader,
         protected AssessmentAccessService $assessmentAccessService,
-        protected ActivityReportService $activityReportService,
-        protected CobitRoleAccessService $cobitRoleAccess
+        protected ActivityReportService $activityReportService
     ) {
     }
 
@@ -75,11 +74,9 @@ class ActivityReportController extends Controller
                 return redirect()->route('assessment.index')->withErrors(['error' => 'Access denied']);
             }
 
-            $visibility = $this->cobitRoleAccess->activityVisibilityFor($currentUser);
-
             return array_merge(
-                $this->activityReportService->build($evaluation, $objectiveId, $filterLevel, $visibility),
-                ['isRaciScoped' => $visibility->isRestricted()]
+                $this->activityReportService->build($evaluation, $objectiveId, $filterLevel, ActivityVisibility::all()),
+                ['isRaciScoped' => false]
             );
         } catch (\Exception $e) {
             Log::error('Failed to load activity report', [

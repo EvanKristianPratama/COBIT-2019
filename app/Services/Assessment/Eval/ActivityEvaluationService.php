@@ -9,6 +9,8 @@ use App\Models\TrsActivityeval;
 use App\Models\TrsSummaryActivity;
 use App\Models\TrsSummaryReport;
 
+use Illuminate\Support\Collection;
+
 class ActivityEvaluationService
 {
     public function sync(MstEval $evaluation, array $activityEvaluations): void
@@ -16,20 +18,8 @@ class ActivityEvaluationService
         // Get all activity IDs from the request
         $incomingActivityIds = collect($activityEvaluations)->pluck('activity_id')->toArray();
 
-        // Pre-fetch Map: Activity ID -> Objective ID
-        // Optimizes query to avoid N+1 inside loop
-        $activityObjectiveMap = MstActivities::with('practice')
-            ->whereIn('activity_id', $incomingActivityIds)
-            ->get()
-            ->mapWithKeys(function ($act) {
-                return [$act->activity_id => $act->practice->objective_id ?? null];
-            });
-
-        $evidenceMap = MstEvidence::where('eval_id', $evaluation->eval_id)
-            ->get()
-            ->mapWithKeys(function ($item) {
-                return [strtolower(trim($item->judul_dokumen)) => $item->id];
-            });
+        $activityObjectiveMap = $this->loadActivityObjectiveMap($incomingActivityIds);
+        $evidenceMap = $this->loadEvidenceMap($evaluation);
 
         // Delete activities that are not in the incoming data (completely removed from form)
         $this->purgeActivityEvaluations(
@@ -39,67 +29,98 @@ class ActivityEvaluationService
         );
 
         foreach ($activityEvaluations as $activityData) {
-            // Always save or update the activity, even if rated as 'N'
-            // This preserves evidence and notes when levels are changed
-            $activityEval = TrsActivityeval::updateOrCreate(
-                [
-                    'eval_id' => $evaluation->eval_id,
-                    'activity_id' => $activityData['activity_id'],
-                ],
-                [
-                    'level_achieved' => $activityData['level_achieved'],
-                    'evidence' => $activityData['evidence'] ?? null,
-                    'notes' => $activityData['notes'] ?? null,
-                ]
-            );
+            $this->upsertSingleActivity($evaluation, $activityData, $activityObjectiveMap, $evidenceMap);
+        }
+    }
 
-            // 1. Resolve Objective ID for this activity
-            $objectiveId = $activityObjectiveMap[$activityData['activity_id']] ?? null;
+    /**
+     * Upsert one activity evaluation and synchronize its summary evidence links without purging other activities.
+     *
+     * @param  array<string, mixed>  $activityData
+     */
+    public function upsertSingleActivity(
+        MstEval $evaluation,
+        array $activityData,
+        ?Collection $activityObjectiveMap = null,
+        ?Collection $evidenceMap = null
+    ): TrsActivityeval {
+        $activityId = (int) $activityData['activity_id'];
+        $activityObjectiveMap ??= $this->loadActivityObjectiveMap([$activityId]);
+        $evidenceMap ??= $this->loadEvidenceMap($evaluation);
 
-            if ($objectiveId) {
-                // 2. Ensure Summary Report exists (parent container)
-                $summaryReport = TrsSummaryReport::firstOrCreate(
-                    [
-                        'eval_id' => $evaluation->eval_id,
-                        'objective_id' => $objectiveId,
-                    ]
-                );
+        // Always save or update the activity, even if rated as 'N'
+        // This preserves evidence and notes when levels are changed
+        $activityEval = TrsActivityeval::updateOrCreate(
+            [
+                'eval_id' => $evaluation->eval_id,
+                'activity_id' => $activityId,
+            ],
+            [
+                'level_achieved' => $activityData['level_achieved'],
+                'evidence' => $activityData['evidence'] ?? null,
+                'notes' => $activityData['notes'] ?? null,
+            ]
+        );
 
-                // 3. Sync Evidence Mapping
-                // First, clear existing mappings for this specific activity evaluation to avoid duplicates
-                TrsSummaryActivity::where('activityeval_id', $activityEval->id)->delete();
+        $objectiveId = $activityObjectiveMap[$activityId] ?? null;
 
-                if (! empty($activityData['evidence'])) {
-                    // Priority 1: Use explicitly provided evidence names (Array from Frontend)
-                    if (! empty($activityData['evidence_names']) && is_array($activityData['evidence_names'])) {
-                        $files = $activityData['evidence_names'];
+        if ($objectiveId) {
+            $summaryReport = TrsSummaryReport::firstOrCreate([
+                'eval_id' => $evaluation->eval_id,
+                'objective_id' => $objectiveId,
+            ]);
+
+            TrsSummaryActivity::where('activityeval_id', $activityEval->id)->delete();
+
+            if (! empty($activityData['evidence'])) {
+                if (! empty($activityData['evidence_names']) && is_array($activityData['evidence_names'])) {
+                    $files = $activityData['evidence_names'];
+                } else {
+                    $files = preg_split('/\r\n|\r|\n/', (string) $activityData['evidence']);
+                }
+
+                foreach ($files as $file) {
+                    $filename = trim((string) $file);
+                    if ($filename === '') {
+                        continue;
                     }
-                    // Priority 2: Fallback to parsing the evidence string (Legacy/Backup)
-                    else {
-                        $files = preg_split('/\r\n|\r|\n/', $activityData['evidence']);
-                    }
 
-                    foreach ($files as $file) {
-                        $filename = trim($file);
-                        if (empty($filename)) {
-                            continue;
-                        }
+                    $normalizedName = strtolower($filename);
+                    $evidenceId = $evidenceMap[$normalizedName] ?? null;
 
-                        // Lookup Evidence ID (Normalized)
-                        $normalizedName = strtolower($filename);
-                        $evidenceId = $evidenceMap[$normalizedName] ?? null;
-
-                        // Link evidence, save miss_evidence when evidence not found
-                        TrsSummaryActivity::create([
-                            'summary_id' => $summaryReport->id,
-                            'activityeval_id' => $activityEval->id,
-                            'evidence_id' => $evidenceId,
-                            'miss_evidence' => $evidenceId === null ? $filename : null,
-                        ]);
-                    }
+                    TrsSummaryActivity::create([
+                        'summary_id' => $summaryReport->id,
+                        'activityeval_id' => $activityEval->id,
+                        'evidence_id' => $evidenceId,
+                        'miss_evidence' => $evidenceId === null ? $filename : null,
+                    ]);
                 }
             }
         }
+
+        return $activityEval;
+    }
+
+    /**
+     * @param  array<int, int|string>  $activityIds
+     */
+    public function loadActivityObjectiveMap(array $activityIds): Collection
+    {
+        if ($activityIds === []) {
+            return collect();
+        }
+
+        return MstActivities::with('practice')
+            ->whereIn('activity_id', $activityIds)
+            ->get()
+            ->mapWithKeys(fn ($act) => [$act->activity_id => $act->practice->objective_id ?? null]);
+    }
+
+    public function loadEvidenceMap(MstEval $evaluation): Collection
+    {
+        return MstEvidence::where('eval_id', $evaluation->eval_id)
+            ->get()
+            ->mapWithKeys(fn ($item) => [strtolower(trim($item->judul_dokumen)) => $item->id]);
     }
 
     public function purgeActivityEvaluations($query): void

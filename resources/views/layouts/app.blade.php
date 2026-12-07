@@ -618,8 +618,10 @@
                     $authUser->isAdmin()
                     || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsResultView)
                     || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsView)
+                    || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsSelfAssess)
                 );
                 $canAccessAssessmentDetails = ! $approvalPending && ($authUser->isAdmin() || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsView));
+                $canManageAssessmentAssignments = ! $approvalPending && ($authUser->isAdmin() || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsInput));
                 $canAccessSpreadsheet = ! $approvalPending && ($authUser->isAdmin() || $authUser->can(\App\Support\Authorization\PermissionCatalog::SpreadsheetUse));
             @endphp
             @unless($hideBreadcrumb)
@@ -790,8 +792,15 @@
                         @endif
                         @if($canAccessAssessmentResults)
                             <li class="nav-item">
-                                <a class="nav-link" href="{{ route('assessment.index') }}">
+                                <a class="nav-link {{ Route::is('assessment.index', 'assessment.list', 'assessment.self-assessment.show') ? 'active' : '' }}" href="{{ route('assessment.index') }}">
                                     <i class="fas fa-clipboard-check me-2"></i> Assessment
+                                </a>
+                            </li>
+                        @endif
+                        @if($canManageAssessmentAssignments)
+                            <li class="nav-item ps-3">
+                                <a class="nav-link {{ Route::is('assessment.assignments.*') ? 'active' : '' }}" href="{{ route('assessment.assignments.index') }}" style="font-size: 0.88rem;">
+                                    <i class="fas fa-user-plus me-2 text-warning"></i> Manage &amp; Assign Assessment
                                 </a>
                             </li>
                         @endif

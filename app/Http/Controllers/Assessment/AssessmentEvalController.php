@@ -9,6 +9,7 @@ use App\Services\Assessment\Access\AssessmentAccessService;
 use App\Services\Assessment\Eval\AssessmentManagementService;
 use App\Services\Assessment\Eval\AssessmentDuplicationService;
 use App\Services\Assessment\Eval\EvaluationReadService;
+use App\Services\Assessment\SelfAssessment\SelfAssessmentReviewService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -18,7 +19,8 @@ class AssessmentEvalController extends Controller
     public function __construct(
         protected EvaluationReadService $evaluationReader,
         protected AssessmentManagementService $assessmentManagementService,
-        protected AssessmentAccessService $assessmentAccessService
+        protected AssessmentAccessService $assessmentAccessService,
+        protected SelfAssessmentReviewService $selfAssessmentReviewService
     ) {
     }
 
@@ -80,6 +82,10 @@ class AssessmentEvalController extends Controller
                 request()->integer('scope_id') ?: null
             );
             $data['canManageAssessment'] = $this->assessmentAccessService->canManage($currentUser, $evaluation);
+            // Auditee answers are visible to the Assessor only; read-only viewers never receive them.
+            $data['auditeeBoard'] = $data['canManageAssessment']
+                ? $this->selfAssessmentReviewService->buildAnswerBoard($evaluation)
+                : null;
 
             return view('assessment.assessmentDetail.index', $data);
         } catch (\Exception $e) {

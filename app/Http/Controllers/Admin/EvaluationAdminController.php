@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\MstEval;
 use App\Services\Assessment\List\AssessmentListService;
+use App\Services\Assessment\SelfAssessment\SelfAssessmentAssignmentService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -15,7 +16,8 @@ use Illuminate\View\View;
 class EvaluationAdminController extends Controller
 {
     public function __construct(
-        private readonly AssessmentListService $assessmentListService
+        private readonly AssessmentListService $assessmentListService,
+        private readonly SelfAssessmentAssignmentService $assignmentService
     ) {
         $this->middleware('auth');
     }
@@ -24,9 +26,12 @@ class EvaluationAdminController extends Controller
     {
         $this->ensureAdmin();
 
-        return view('admin.evaluations.index', $this->assessmentListService->getAdminIndexData(
-            $request->only(['q', 'year', 'organization_id', 'status', 'sort_by', 'sort_direction'])
-        ));
+        return view('admin.evaluations.index', [
+            ...$this->assessmentListService->getAdminIndexData(
+                $request->only(['q', 'year', 'organization_id', 'status', 'sort_by', 'sort_direction'])
+            ),
+            'manageableOrganizations' => $this->assignmentService->manageableOrganizations($request->user()),
+        ]);
     }
 
     public function updateVisibility(Request $request): RedirectResponse

@@ -144,7 +144,7 @@
                                         </div>
 
                                         @if ($accessProfileSummary['key'] === 'viewer')
-                                            <div class="small text-muted mb-3">Auditee bersifat baca saja (input dan Detail & Evidence selalu dinonaktifkan; detail activity dibuka lewat Hasil sesuai RACI role COBIT).</div>
+                                            <div class="small text-muted mb-3">Auditee bersifat baca saja (permission input selalu dinonaktifkan; akses lihat termasuk Detail & Evidence Assessment dapat diatur di atas).</div>
                                         @endif
 
                                         <button type="submit" class="btn btn-sm btn-primary w-100">

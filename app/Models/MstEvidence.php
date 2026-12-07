@@ -17,6 +17,7 @@ class MstEvidence extends Model
     protected $fillable = [
         'eval_id',
         'organization_id',
+        'created_by',
         'judul_dokumen',
         'no_dokumen',
         'tahun_terbit',
@@ -47,6 +48,11 @@ class MstEvidence extends Model
     public function organization(): BelongsTo
     {
         return $this->belongsTo(MstOrganization::class, 'organization_id', 'organization_id');
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by', 'id');
     }
 
     public function references(): BelongsToMany

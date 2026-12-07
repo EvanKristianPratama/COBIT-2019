@@ -8,13 +8,13 @@ use App\Services\Assessment\Access\AssessmentAccessService;
 use App\Services\Assessment\Eval\AssessmentManagementService;
 use App\Services\Assessment\Eval\EvaluationReadService;
 use App\Services\Assessment\Export\GamoExcelExport;
-use App\Services\CobitRole\CobitRoleAccessService;
+use App\Services\CobitRole\ActivityVisibility;
 use Illuminate\Http\Request;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class GamoExcelExportController extends Controller
 {
-    public function __invoke(Request $request, string $evalId, EvaluationReadService $reader, AssessmentAccessService $access, AssessmentManagementService $management, GamoExcelExport $export, CobitRoleAccessService $cobitRoleAccess)
+    public function __invoke(Request $request, string $evalId, EvaluationReadService $reader, AssessmentAccessService $access, AssessmentManagementService $management, GamoExcelExport $export)
     {
         $evaluation = $reader->getEvaluationById($evalId);
         abort_unless($evaluation && $access->canViewResult($request->user(), $evaluation), 404);
@@ -36,7 +36,7 @@ class GamoExcelExportController extends Controller
         }
 
         $activities = TrsActivityeval::where('eval_id', $evaluation->eval_id)->get()->keyBy('activity_id');
-        $spreadsheet = $export->build($objectives, $activities, $cobitRoleAccess->activityVisibilityFor($request->user()));
+        $spreadsheet = $export->build($objectives, $activities, ActivityVisibility::all());
         $filename = preg_replace('/[^A-Za-z0-9_-]/', '_', 'Assessment-'.$evaluation->eval_id.'-Scope-'.($data['activeScope']->id ?? 'all')).'.xlsx';
 
         return response()->streamDownload(function () use ($spreadsheet) {

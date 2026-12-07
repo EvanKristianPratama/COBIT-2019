@@ -9,7 +9,6 @@ use App\Services\Assessment\Access\AssessmentAccessService;
 use App\Services\Assessment\Summary\AssessmentSummaryService;
 use App\Services\Assessment\Eval\EvaluationReadService;
 use App\Services\CobitRole\ActivityVisibility;
-use App\Services\CobitRole\CobitRoleAccessService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Auth;
 
@@ -18,8 +17,7 @@ class AssessmentSummaryController extends Controller
     public function __construct(
         private readonly AssessmentSummaryService $assessmentSummaryService,
         private readonly AssessmentAccessService $assessmentAccessService,
-        private readonly EvaluationReadService $evaluationReader,
-        private readonly CobitRoleAccessService $cobitRoleAccess
+        private readonly EvaluationReadService $evaluationReader
     ) {
     }
 
@@ -132,7 +130,7 @@ class AssessmentSummaryController extends Controller
 
     private function activityVisibility(): ActivityVisibility
     {
-        return $this->cobitRoleAccess->activityVisibilityFor(Auth::user());
+        return ActivityVisibility::all();
     }
 
     private function preparePdfRuntime(): void

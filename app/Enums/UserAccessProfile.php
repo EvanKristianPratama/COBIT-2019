@@ -39,6 +39,8 @@ enum UserAccessProfile: string
             self::Viewer => [
                 PermissionCatalog::CobitView,
                 PermissionCatalog::AssessmentsResultView,
+                PermissionCatalog::AssessmentsView,
+                PermissionCatalog::AssessmentsSelfAssess,
             ],
             self::DesignFactorEditor => [
                 PermissionCatalog::CobitView,

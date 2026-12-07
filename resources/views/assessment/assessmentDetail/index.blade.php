@@ -11,6 +11,13 @@
 @section('content')
     @php
         $canManageAssessment = (bool) ($canManageAssessment ?? false);
+        $isSelfAssessmentMode = (bool) ($isSelfAssessmentMode ?? false);
+        $selfAssignment = $selfAssessmentAssignment ?? null;
+        $auditeeBoard = $auditeeBoard ?? null;
+        $showAuditeeAnswers = ! $isSelfAssessmentMode && $canManageAssessment && ! empty($auditeeBoard['auditees']);
+        $auditeeAnswers = $showAuditeeAnswers ? ($auditeeBoard['answers'] ?? []) : [];
+        $auditeeGamoSet = $showAuditeeAnswers ? array_flip($auditeeBoard['assigned_gamos'] ?? []) : [];
+        $auditeeRatingLabels = ['F' => 'Fully', 'L' => 'Largely', 'P' => 'Partially', 'N' => 'None'];
     @endphp
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
@@ -81,11 +88,30 @@
                     </div>
                     {{-- Right Side: Status Badge --}}
                     <div class="d-flex align-items-center gap-2 flex-wrap justify-content-end">
-                        <a href="{{ route('assessment.gamo.excel', ['evalId' => $evalId, 'scope_id' => $activeScope?->id]) }}"
-                            class="btn btn-light btn-sm fw-semibold" id="export-assessment-excel"
-                            title="Export saved assessment for this scope to Excel">
-                            <i class="fas fa-file-excel me-1"></i> Export Excel
-                        </a>
+                        @include('assessment.partials.translate-toggle', ['buttonClass' => 'btn btn-light btn-sm fw-semibold'])
+                        @if ($isSelfAssessmentMode)
+                            <span class="badge bg-info text-dark px-3 py-2 rounded-pill fw-bold">
+                                <i class="fas fa-user-edit me-1"></i>MODE SELF-ASSESSMENT
+                            </span>
+                            @if ($selfAssignment)
+                                <span id="self-assessment-status-pill" class="badge {{ $selfAssignment->statusBadgeClass() }} px-3 py-2 rounded-pill">
+                                    {{ $selfAssignment->statusLabel() }}
+                                </span>
+                            @endif
+                        @else
+                            @if ($canManageAssessment)
+                                <a href="{{ route('assessment.self-assessment.review', $evaluation->encrypted_id) }}"
+                                    class="btn btn-outline-light btn-sm fw-semibold"
+                                    title="Review Self-Assessment Auditee">
+                                    <i class="fas fa-user-check me-1"></i> Review Self-Assessment
+                                </a>
+                            @endif
+                            <a href="{{ route('assessment.gamo.excel', ['evalId' => $evalId, 'scope_id' => $activeScope?->id]) }}"
+                                class="btn btn-light btn-sm fw-semibold" id="export-assessment-excel"
+                                title="Export saved assessment for this scope to Excel">
+                                <i class="fas fa-file-excel me-1"></i> Export Excel
+                            </a>
+                        @endif
                         <span id="status-badge" class="assessment-status-chip status-draft">
                             <span class="status-dot"></span>
                             <span class="status-text">Draft</span>
@@ -111,12 +137,14 @@
                 <div class="assessment-toolbar-anchor" id="assessment-toolbar-anchor">
                     <div class="domain-tabs-wrapper" id="assessment-toolbar">
                         <div class="domain-tabs" role="tablist">
-                            <a href="{{ route('assessment.evidence.index', $evalId) }}"
-                                class="domain-tab text-decoration-none d-flex align-items-center"
-                                style="background-color: #0f2b5c; color: #fff;">
-                                <i class="fas {{ $canManageAssessment ? 'fa-plus' : 'fa-folder-open' }} me-2"></i>Evidence
-                            </a>
-                            @if (($canManageAssessment ?? false) && $evaluation->status !== 'finished')
+                            @unless ($isSelfAssessmentMode)
+                                <a href="{{ route('assessment.evidence.index', $evalId) }}"
+                                    class="domain-tab text-decoration-none d-flex align-items-center"
+                                    style="background-color: #0f2b5c; color: #fff;">
+                                    <i class="fas {{ $canManageAssessment ? 'fa-plus' : 'fa-folder-open' }} me-2"></i>Evidence
+                                </a>
+                            @endunless
+                            @if (! $isSelfAssessmentMode && ($canManageAssessment ?? false) && $evaluation->status !== 'finished')
                                 <button type="button" class="d-flex align-items-center px-3 py-2 me-1 border-0 fw-bold"
                                     data-bs-toggle="modal" data-bs-target="#editScopeModal"
                                     style="background-color: #0f2b5c; color: #fff; border-radius: 10px; font-size: 0.9rem;">
@@ -131,11 +159,13 @@
                             <button type="button" class="domain-tab" data-domain="MEA">MEA</button>
                             <button type="button" class="domain-tab" data-domain="recap">Summary Result</button>
                             <button type="button" class="domain-tab" data-domain="diagram">Spider Web Diagram</button>
-                            <a href="{{ route('assessment.report', $evalId) }}"
-                                class="domain-tab text-decoration-none d-flex align-items-center"
-                                style="background-color: #0f2b5c; color: #fff;">
-                                <i class="fas fa-file-alt me-2"></i>Report
-                            </a>
+                            @unless ($isSelfAssessmentMode)
+                                <a href="{{ route('assessment.report', $evalId) }}"
+                                    class="domain-tab text-decoration-none d-flex align-items-center"
+                                    style="background-color: #0f2b5c; color: #fff;">
+                                    <i class="fas fa-file-alt me-2"></i>Report
+                                </a>
+                            @endunless
                         </div>
                         <div id="objective-filter-wrapper" class="objective-filter-wrapper" style="display: none;">
                             <div class="objective-filter-tabs" id="objective-filter-tabs" role="tablist"></div>
@@ -143,11 +173,113 @@
                     </div>
                 </div>
 
+                @if ($isSelfAssessmentMode)
+                    <div class="alert alert-primary mt-3 mb-0" role="status">
+                        <div class="fw-semibold mb-1">
+                            <i class="fas fa-user-check me-2"></i>Mode Self-Assessment Auditee
+                        </div>
+                        <div class="small">
+                            Anda mengisi Rating (N/P/L/F) dan Evidence hanya untuk GAMO yang ditugaskan oleh Assessor. Jawaban Anda menjadi masukan bagi Assessor dan tidak langsung mengubah nilai resmi:
+                            @foreach(($assignedGamoIds ?? []) as $assignedGamoId)
+                                <span class="badge bg-primary me-1">{{ $assignedGamoId }}</span>
+                            @endforeach
+                            @if($selfAssignment?->assessor_note)
+                                <div class="mt-2"><strong>Catatan Assessor:</strong> {{ $selfAssignment->assessor_note }}</div>
+                            @endif
+                        </div>
+                    </div>
+                @endif
+
                 @unless ($canManageAssessment)
                     <div class="alert alert-info mt-3 mb-0" role="status">
-                        <i class="fas fa-eye me-2"></i>Mode baca saja. Rating, evidence, dan catatan tidak dapat diubah.
+                        <i class="fas fa-eye me-2"></i>{{ $isSelfAssessmentMode ? 'Assessment sudah berstatus Finish. Isian Self-Assessment terkunci.' : 'Mode baca saja. Rating, evidence, dan catatan tidak dapat diubah.' }}
                     </div>
                 @endunless
+
+                @if ($showAuditeeAnswers)
+                    <section class="auditee-board card border-0 shadow-sm mt-3" id="auditee-board" aria-labelledby="auditee-board-title">
+                        <div class="card-body py-3">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <h2 class="h6 fw-bold text-primary mb-0" id="auditee-board-title">
+                                    <i class="fas fa-users me-2"></i>Jawaban Self-Assessment Auditee
+                                    <span class="badge bg-primary-subtle text-primary border ms-1">{{ count($auditeeBoard['auditees']) }} auditee</span>
+                                </h2>
+                                <div class="d-flex gap-2 flex-wrap align-items-center">
+                                    <div class="form-check form-switch m-0">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="toggle-auditee-column" checked>
+                                        <label class="form-check-label small" for="toggle-auditee-column">Tampilkan kolom auditee</label>
+                                    </div>
+                                    <a href="{{ route('assessment.self-assessment.review', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-primary">
+                                        <i class="fas fa-user-check me-1"></i>Review per Auditee
+                                    </a>
+                                    <a href="{{ route('assessment.assignments.index') }}" class="btn btn-sm btn-outline-secondary">
+                                        <i class="fas fa-user-plus me-1"></i>Kelola Penugasan
+                                    </a>
+                                    <button type="button" class="btn btn-sm btn-light border" id="auditee-board-toggle"
+                                        data-bs-toggle="collapse" data-bs-target="#auditee-board-body"
+                                        aria-expanded="true" aria-controls="auditee-board-body">
+                                        <i class="fas fa-chevron-up me-1" aria-hidden="true"></i><span>Sembunyikan</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="collapse show" id="auditee-board-body">
+                            <p class="small text-muted mt-2 mb-2">
+                                Jawaban auditee bersifat saran. Lihat semua jawaban di kolom <strong>Jawaban Auditee</strong> pada tiap activity,
+                                klik <strong>Pakai</strong> untuk menyalin rating &amp; evidence ke form, lalu klik <strong>Save</strong>.
+                            </p>
+                            <div class="table-responsive" tabindex="0" role="region" aria-labelledby="auditee-board-title">
+                                <table class="table table-sm align-middle mb-0 auditee-board-table">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Auditee</th>
+                                            <th scope="col">GAMO Ditugaskan</th>
+                                            <th scope="col" style="width: 220px;">Progres Rating</th>
+                                            <th scope="col" style="width: 170px;">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach ($auditeeBoard['auditees'] as $auditee)
+                                            @php
+                                                $auditeeTotal = max(0, (int) $auditee['total_activities']);
+                                                $auditeePercent = $auditeeTotal > 0 ? (int) round(($auditee['rated_count'] / $auditeeTotal) * 100) : 0;
+                                            @endphp
+                                            <tr>
+                                                <td>
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <span class="auditee-avatar auditee-color-{{ $auditee['auditee_index'] % 6 }}" aria-hidden="true">{{ $auditee['initials'] }}</span>
+                                                        <div>
+                                                            <div class="fw-semibold">{{ $auditee['name'] }}</div>
+                                                            <div class="small text-muted">{{ $auditee['email'] }}</div>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    @foreach ($auditee['objective_ids'] as $auditeeGamo)
+                                                        <span class="badge bg-light text-primary border me-1 mb-1">{{ $auditeeGamo }}</span>
+                                                    @endforeach
+                                                </td>
+                                                <td>
+                                                    <div class="small mb-1">{{ $auditee['rated_count'] }} / {{ $auditeeTotal }} activity</div>
+                                                    <div class="progress" style="height: 6px;" role="progressbar" aria-label="Progres rating {{ $auditee['name'] }}"
+                                                        aria-valuenow="{{ $auditeePercent }}" aria-valuemin="0" aria-valuemax="100">
+                                                        <div class="progress-bar" style="width: {{ $auditeePercent }}%;"></div>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <span class="badge {{ $auditee['status_badge_class'] }}">{{ $auditee['status_label'] }}</span>
+                                                    @if ($auditee['submitted_at'])
+                                                        <div class="small text-muted mt-1">Dikirim {{ $auditee['submitted_at'] }}</div>
+                                                    @endif
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                            </div>
+                        </div>
+                    </section>
+                @endif
 
                 <div id="domain-overview-wrapper" class="domain-overview-wrapper mt-3" style="display: none;">
                     <button class="domain-overview-toggle" type="button" id="domain-overview-toggle"
@@ -991,10 +1123,13 @@
                                                             <th style="width: 200px;">Practice Name</th>
                                                             <th style="width: 340px;">Activity</th>
                                                             <th style="width: 160px; min-width: 120px;">Rating</th>
+                                                            @if ($showAuditeeAnswers)
+                                                                <th class="auditee-answer-column" style="width: 260px; min-width: 240px;">Jawaban Auditee</th>
+                                                            @endif
                                                             <th class="reference-column-header"
                                                                 style="width: 260px; min-width: 220px;">Reference</th>
                                                             <th style="width: 220px;">Evidence</th>
-                                                            <th style="width: 300px; min-width: 300px;">Notes</th>
+                                                            <th class="{{ $isSelfAssessmentMode ? 'd-none' : '' }}" style="width: 300px; min-width: 300px;">Notes</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody>
@@ -1033,11 +1168,11 @@
                                                                             class="practice-code-text">{{ trim($practice->practice_id, '"') }}</span>
                                                                     </td>
                                                                     <td class="practice-name-cell">
-                                                                        <div class="fw-semibold">
+                                                                        <div class="fw-semibold" data-translate>
                                                                             {{ trim($practice->practice_name, '"') }}</div>
                                                                     </td>
                                                                     <td class="description-cell">
-                                                                        <p class="mb-1 fw-medium">
+                                                                        <p class="mb-1 fw-medium" data-translate>
                                                                             {{ trim($activity->description, '"') }}</p>
                                                                     </td>
                                                                     <td class="rating-cell">
@@ -1057,6 +1192,74 @@
                                                                             <span class="activity-rating-display" data-activity-id="{{ $activity->activity_id }}">—</span>
                                                                         @endunless
                                                                     </td>
+                                                                    @if ($showAuditeeAnswers)
+                                                                        @php
+                                                                            $activityAnswers = $auditeeAnswers[$activity->activity_id] ?? [];
+                                                                            $answerCounts = array_count_values(array_filter(array_column($activityAnswers, 'level')));
+                                                                        @endphp
+                                                                        <td class="auditee-answer-column auditee-answer-cell">
+                                                                            @if ($activityAnswers === [])
+                                                                                <span class="text-muted small">
+                                                                                    {{ isset($auditeeGamoSet[strtoupper((string) $objective->objective_id)]) ? 'Belum ada jawaban' : 'GAMO tidak ditugaskan' }}
+                                                                                </span>
+                                                                            @else
+                                                                                @if (count($answerCounts) > 0)
+                                                                                    <div class="auditee-consensus mb-1" aria-label="Sebaran rating auditee">
+                                                                                        @foreach ($auditeeRatingLabels as $ratingCode => $ratingLabel)
+                                                                                            @if (isset($answerCounts[$ratingCode]))
+                                                                                                <span class="auditee-rating-chip auditee-rating-{{ $ratingCode }}" title="{{ $answerCounts[$ratingCode] }} auditee memberi {{ $ratingLabel }}">
+                                                                                                    {{ $ratingCode }} &times; {{ $answerCounts[$ratingCode] }}
+                                                                                                </span>
+                                                                                            @endif
+                                                                                        @endforeach
+                                                                                        @if (count($answerCounts) > 1)
+                                                                                            <span class="small text-warning-emphasis ms-1" title="Rating auditee berbeda-beda">
+                                                                                                <i class="fas fa-code-branch"></i> beda
+                                                                                            </span>
+                                                                                        @endif
+                                                                                    </div>
+                                                                                @endif
+                                                                                <ul class="auditee-answer-list list-unstyled mb-0">
+                                                                                    @foreach ($activityAnswers as $answer)
+                                                                                        <li class="auditee-answer">
+                                                                                            <div class="d-flex align-items-center gap-1">
+                                                                                                <span class="auditee-avatar auditee-avatar-sm auditee-color-{{ $answer['auditee_index'] % 6 }}" aria-hidden="true"></span>
+                                                                                                <span class="auditee-rating-chip auditee-rating-{{ $answer['level'] ?? 'none' }}"
+                                                                                                    title="{{ $auditeeRatingLabels[$answer['level']] ?? 'Belum dirating' }}">{{ $answer['level'] ?? '–' }}</span>
+                                                                                                <span class="auditee-answer-name text-truncate" title="{{ $answer['user_name'] }}">{{ $answer['user_name'] }}</span>
+                                                                                                @unless ($answer['submitted'])
+                                                                                                    <span class="badge bg-light text-muted border" title="Auditee belum mengirim ke Assessor">Draft</span>
+                                                                                                @endunless
+                                                                                                @if ($answer['adopted'])
+                                                                                                    <span class="badge bg-success-subtle text-success border" title="Sudah diadopsi ke nilai resmi">
+                                                                                                        <i class="fas fa-check"></i>
+                                                                                                    </span>
+                                                                                                @endif
+                                                                                                <button type="button" class="btn btn-link btn-sm p-0 ms-auto auditee-apply-btn"
+                                                                                                    data-activity-id="{{ $activity->activity_id }}"
+                                                                                                    data-rating="{{ $answer['level'] ?? '' }}"
+                                                                                                    data-user-name="{{ $answer['user_name'] }}"
+                                                                                                    data-evidence="{{ json_encode($answer['evidence']) }}"
+                                                                                                    title="Salin rating &amp; evidence {{ $answer['user_name'] }} ke form">
+                                                                                                    Pakai
+                                                                                                </button>
+                                                                                            </div>
+                                                                                            @if ($answer['evidence'] !== [])
+                                                                                                <details class="auditee-evidence">
+                                                                                                    <summary>{{ count($answer['evidence']) }} evidence</summary>
+                                                                                                    <ul class="mb-0 ps-3">
+                                                                                                        @foreach ($answer['evidence'] as $answerEvidence)
+                                                                                                            <li>{{ $answerEvidence }}</li>
+                                                                                                        @endforeach
+                                                                                                    </ul>
+                                                                                                </details>
+                                                                                            @endif
+                                                                                        </li>
+                                                                                    @endforeach
+                                                                                </ul>
+                                                                            @endif
+                                                                        </td>
+                                                                    @endif
                                                                     @if ($loop->first)
                                                                         <td class="reference-cell reference-column-cell"
                                                                             rowspan="{{ max(1, count($activities)) }}">
@@ -1118,7 +1321,7 @@
                                                                         </div>
                                                                     </td>
 
-                                                                    <td class="notes-cell">
+                                                                    <td class="notes-cell {{ $isSelfAssessmentMode ? 'd-none' : '' }}">
                                                                         <textarea class="form-control form-control-sm assessment-textarea note-input {{ $canManageAssessment ? '' : 'd-none' }}" id="note_{{ $activity->activity_id }}"
                                                                             @disabled(! $canManageAssessment) @readonly(! $canManageAssessment)
                                                                             name="note_{{ $activity->activity_id }}" data-field-type="note" data-activity-id="{{ $activity->activity_id }}"
@@ -1134,7 +1337,7 @@
                                                         @endforeach
                                                         @if ($activityCounter === 1)
                                                             <tr>
-                                                                <td colspan="8" class="text-center text-muted py-4">
+                                                                <td colspan="{{ $showAuditeeAnswers ? 9 : 8 }}" class="text-center text-muted py-4">
                                                                     <i class="fas fa-info-circle me-2"></i>
                                                                     No practices with Level {{ $level }} activities
                                                                     found for assessment.
@@ -1176,6 +1379,49 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
+                    @if ($isSelfAssessmentMode)
+                        <div class="border rounded-3 p-3 mb-3 bg-light">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <span class="fw-semibold small text-primary">
+                                    <i class="fas fa-plus-circle me-1"></i>Belum ada dokumen di daftar? Tambahkan evidence baru di sini
+                                </span>
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="collapse" data-bs-target="#selfAssessQuickEvidenceCollapse">
+                                    Tambah Evidence Baru
+                                </button>
+                            </div>
+                            <div class="collapse mt-3" id="selfAssessQuickEvidenceCollapse">
+                                <div class="row g-2 align-items-end">
+                                    <div class="col-md-4">
+                                        <label for="sa_new_evidence_title" class="form-label small mb-1">Judul Dokumen *</label>
+                                        <input type="text" id="sa_new_evidence_title" class="form-control form-control-sm" placeholder="Contoh: SOP Tata Kelola TI">
+                                    </div>
+                                    <div class="col-md-2">
+                                        <label for="sa_new_evidence_no" class="form-label small mb-1">No. Dokumen</label>
+                                        <input type="text" id="sa_new_evidence_no" class="form-control form-control-sm" placeholder="SOP-01">
+                                    </div>
+                                    <div class="col-md-2">
+                                        <label for="sa_new_evidence_grup" class="form-label small mb-1">Grup</label>
+                                        <select id="sa_new_evidence_grup" class="form-select form-select-sm">
+                                            <option value="">Pilih</option>
+                                            <option value="EDM">EDM</option>
+                                            <option value="APO">APO</option>
+                                            <option value="BAI">BAI</option>
+                                            <option value="DSS">DSS</option>
+                                            <option value="MEA">MEA</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label for="sa_new_evidence_link" class="form-label small mb-1">Link Dokumen</label>
+                                        <input type="text" id="sa_new_evidence_link" class="form-control form-control-sm" placeholder="https://...">
+                                    </div>
+                                    <div class="col-md-1 d-grid">
+                                        <button type="button" id="sa_new_evidence_save_btn" class="btn btn-primary btn-sm">Simpan</button>
+                                    </div>
+                                </div>
+                                <div id="sa_new_evidence_feedback" class="small mt-2" role="status" aria-live="polite"></div>
+                            </div>
+                        </div>
+                    @endif
                     <div class="table-responsive" style="max-height: 420px; overflow-y: auto;">
                         <table class="table table-sm table-bordered table-hover mb-0" id="evidence-modal-table">
                             <thead>
@@ -1248,20 +1494,31 @@
 
     <div class="sticky-action-group">
         @if ($canManageAssessment)
-            <button type="button" class="sticky-action-btn btn btn-primary" id="save-assessment"
-                title="Save Assessment">
-                <i class="fas fa-save me-2"></i>Save
-            </button>
-            <button type="button" class="sticky-action-btn btn btn-success" id="btn-finish-assessment"
-                style="display: none;" title="Finish Assessment">
-                <i class="fas fa-check-circle me-2"></i>Finish
-            </button>
-            <button type="button" class="sticky-action-btn btn btn-warning" id="btn-unlock-assessment"
-                style="display: none;" title="Edit Assessment">
-                <i class="fas fa-edit me-2"></i>Edit
-            </button>
+            @if ($isSelfAssessmentMode)
+                <button type="button" class="sticky-action-btn btn btn-primary" id="save-assessment"
+                    title="Simpan Draft Self-Assessment">
+                    <i class="fas fa-save me-2"></i>Simpan Draft
+                </button>
+                <button type="button" class="sticky-action-btn btn btn-success" id="submit-self-assessment"
+                    title="Kirim Self-Assessment ke Assessor">
+                    <i class="fas fa-paper-plane me-2"></i>Kirim ke Assessor
+                </button>
+            @else
+                <button type="button" class="sticky-action-btn btn btn-primary" id="save-assessment"
+                    title="Save Assessment">
+                    <i class="fas fa-save me-2"></i>Save
+                </button>
+                <button type="button" class="sticky-action-btn btn btn-success" id="btn-finish-assessment"
+                    style="display: none;" title="Finish Assessment">
+                    <i class="fas fa-check-circle me-2"></i>Finish
+                </button>
+                <button type="button" class="sticky-action-btn btn btn-warning" id="btn-unlock-assessment"
+                    style="display: none;" title="Edit Assessment">
+                    <i class="fas fa-edit me-2"></i>Edit
+                </button>
+            @endif
         @endif
-        <a href="{{ route('assessment.index') }}" class="sticky-action-btn btn btn-light" title="Back to List">
+        <a href="{{ $backToAssessmentListUrl ?? route('assessment.index') }}" class="sticky-action-btn btn btn-light" title="Back to List">
             <i class="fas fa-arrow-left me-2"></i>Back
         </a>
         <button type="button" class="sticky-action-btn btn btn-light" id="back-to-top-btn" title="Back to Top">
@@ -1277,6 +1534,12 @@
     <script>
         // Server-provided manage flag to control editable UI state
         window.CAN_MANAGE_ASSESSMENT = {{ $canManageAssessment ? 'true' : 'false' }};
+        window.IS_SELF_ASSESSMENT_MODE = {{ $isSelfAssessmentMode ? 'true' : 'false' }};
+        window.HAS_AUDITEE_ANSWERS = {{ $showAuditeeAnswers ? 'true' : 'false' }};
+        window.ASSESSMENT_SAVE_URL = @json($assessmentSaveUrl ?? route('assessment.save', $evalId));
+        window.ASSESSMENT_LOAD_URL = @json($assessmentLoadUrl ?? route('assessment.load', $evalId));
+        window.SELF_ASSESSMENT_SUBMIT_URL = @json($selfAssessmentSubmitUrl ?? null);
+        window.SELF_ASSESSMENT_EVIDENCE_STORE_URL = @json($selfAssessmentEvidenceStoreUrl ?? null);
         // Selected domains (GAMO) provided by server — used by the Scope tab
         window.SELECTED_DOMAINS = {!! json_encode($selectedDomains ?? []) !!};
         // Server-provided evidences
@@ -1455,6 +1718,9 @@
                     this.updateLoadingProgress('Setting up activity rating...', 50);
 
                     this.setupActivityRating();
+                    if (window.HAS_AUDITEE_ANSWERS) {
+                        this.setupAuditeeAnswers();
+                    }
                     this.updateLoadingProgress('Initializing states...', 60);
 
                     this.initializeDefaultStates();
@@ -1520,6 +1786,78 @@
                 }
 
                 this.bindEvidenceModalFilters();
+
+                if (window.IS_SELF_ASSESSMENT_MODE && window.SELF_ASSESSMENT_EVIDENCE_STORE_URL) {
+                    this.bindSelfAssessmentQuickEvidence();
+                }
+            }
+
+            bindSelfAssessmentQuickEvidence() {
+                const saveBtn = document.getElementById('sa_new_evidence_save_btn');
+                const titleInput = document.getElementById('sa_new_evidence_title');
+                const noInput = document.getElementById('sa_new_evidence_no');
+                const grupSelect = document.getElementById('sa_new_evidence_grup');
+                const linkInput = document.getElementById('sa_new_evidence_link');
+                const feedbackEl = document.getElementById('sa_new_evidence_feedback');
+
+                if (!saveBtn || !titleInput) return;
+
+                saveBtn.addEventListener('click', async () => {
+                    const title = titleInput.value.trim();
+                    if (!title) {
+                        feedbackEl.className = 'small mt-2 text-danger';
+                        feedbackEl.textContent = 'Judul dokumen wajib diisi.';
+                        titleInput.focus();
+                        return;
+                    }
+
+                    saveBtn.disabled = true;
+                    feedbackEl.className = 'small mt-2 text-muted';
+                    feedbackEl.textContent = 'Menyimpan evidence...';
+
+                    try {
+                        const response = await fetch(window.SELF_ASSESSMENT_EVIDENCE_STORE_URL, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                            },
+                            body: JSON.stringify({
+                                judul_dokumen: title,
+                                no_dokumen: noInput?.value.trim() || null,
+                                grup: grupSelect?.value || null,
+                                link: linkInput?.value.trim() || null
+                            })
+                        });
+                        const result = await response.json();
+                        if (!response.ok || !result.success || !result.data) {
+                            feedbackEl.className = 'small mt-2 text-danger';
+                            feedbackEl.textContent = result.message || 'Gagal menambah evidence.';
+                            return;
+                        }
+
+                        this.evidenceModalData.unshift(result.data);
+                        this.addEvidenceToLibrary(result.data.judul_dokumen, { refresh: true });
+                        if (this.currentSessionSelectedEvidence) {
+                            this.currentSessionSelectedEvidence.add((result.data.judul_dokumen || '').trim());
+                        }
+                        this.evidenceModalPagination.currentPage = 1;
+                        this.renderEvidenceModalRows();
+
+                        titleInput.value = '';
+                        if (noInput) noInput.value = '';
+                        if (grupSelect) grupSelect.value = '';
+                        if (linkInput) linkInput.value = '';
+                        feedbackEl.className = 'small mt-2 text-success';
+                        feedbackEl.textContent = 'Evidence berhasil ditambahkan dan langsung dicentang.';
+                    } catch (err) {
+                        feedbackEl.className = 'small mt-2 text-danger';
+                        feedbackEl.textContent = 'Terjadi kesalahan jaringan saat menyimpan evidence.';
+                    } finally {
+                        saveBtn.disabled = false;
+                    }
+                });
             }
 
             bindEvidenceModalFilters() {
@@ -1757,10 +2095,26 @@
 
             setupSaveLoadButtons() {
                 const saveBtn = document.getElementById('save-assessment');
+                const submitBtn = document.getElementById('submit-self-assessment');
                 const loadBtn = document.getElementById('load-assessment');
 
                 if (saveBtn) {
-                    saveBtn.addEventListener('click', () => this.saveAssessment());
+                    saveBtn.addEventListener('click', () => this.saveAssessment(false));
+                }
+
+                if (submitBtn) {
+                    submitBtn.addEventListener('click', async () => {
+                        const confirmed = await this.confirmAction({
+                            title: 'Kirim Self-Assessment ke Assessor?',
+                            text: 'Status penugasan akan berubah menjadi Submitted dan siap ditinjau Assessor.',
+                            icon: 'question',
+                            confirmButtonText: 'Ya, kirim sekarang',
+                            cancelButtonText: 'Batal'
+                        });
+                        if (confirmed) {
+                            this.saveAssessment(true);
+                        }
+                    });
                 }
 
                 if (loadBtn) {
@@ -2142,9 +2496,9 @@
                 });
             }
 
-            async saveAssessment() {
+            async saveAssessment(submitSelfAssessment = false) {
                 if (!this.canManageAssessment) return;
-                this.showLoading('Collecting assessment data...', 0);
+                this.showLoading(submitSelfAssessment ? 'Submitting self-assessment...' : 'Collecting assessment data...', 0);
 
                 try {
                     await new Promise(resolve => setTimeout(resolve, 100));
@@ -2162,10 +2516,15 @@
 
                     this.updateLoadingProgress('Saving to server...', 60);
 
-                    const response = await fetch(`/assessment/${this.currentEvalId}/save`, {
+                    const targetUrl = (submitSelfAssessment && window.SELF_ASSESSMENT_SUBMIT_URL)
+                        ? window.SELF_ASSESSMENT_SUBMIT_URL
+                        : (window.ASSESSMENT_SAVE_URL || `/assessment/${this.currentEvalId}/save`);
+
+                    const response = await fetch(targetUrl, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
+                            'Accept': 'application/json',
                             'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute(
                                 'content')
                         },
@@ -2177,9 +2536,16 @@
 
                     if (response.ok) {
                         this.updateLoadingProgress('Saved successfully!', 100);
+                        if (window.IS_SELF_ASSESSMENT_MODE && result.status_label) {
+                            const pill = document.getElementById('self-assessment-status-pill');
+                            if (pill) {
+                                pill.textContent = result.status_label;
+                                pill.className = `badge ${result.status === 'submitted' ? 'bg-success' : 'bg-warning text-dark'} px-3 py-2 rounded-pill`;
+                            }
+                        }
                         setTimeout(() => {
                             this.hideLoading();
-                            this.showNotification('Assessment saved successfully!', 'success');
+                            this.showNotification(result.message || 'Assessment saved successfully!', 'success');
                         }, 500);
                     } else {
                         this.hideLoading();
@@ -2205,9 +2571,11 @@
                 try {
                     updateProgressFn('Requesting data from server...', 15);
 
-                    const response = await fetch(`/assessment/${this.currentEvalId}/load`, {
+                    const loadUrl = window.ASSESSMENT_LOAD_URL || `/assessment/${this.currentEvalId}/load`;
+                    const response = await fetch(loadUrl, {
                         method: 'GET',
                         headers: {
+                            'Accept': 'application/json',
                             'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute(
                                 'content')
                         }
@@ -2836,6 +3204,88 @@
                         this.openEvidenceModal(activityId);
                     });
                 });
+            }
+
+            setupAuditeeAnswers() {
+                // Remember whether the Assessor folded the auditee summary panel.
+                const boardBody = document.getElementById('auditee-board-body');
+                const boardToggle = document.getElementById('auditee-board-toggle');
+                if (boardBody && boardToggle && window.bootstrap) {
+                    const storageKey = 'assessment.auditeeBoardCollapsed';
+                    const syncToggle = (expanded) => {
+                        boardToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+                        boardToggle.querySelector('i').className = `fas ${expanded ? 'fa-chevron-up' : 'fa-chevron-down'} me-1`;
+                        boardToggle.querySelector('span').textContent = expanded ? 'Sembunyikan' : 'Tampilkan';
+                    };
+                    boardBody.addEventListener('shown.bs.collapse', () => {
+                        localStorage.setItem(storageKey, '0');
+                        syncToggle(true);
+                    });
+                    boardBody.addEventListener('hidden.bs.collapse', () => {
+                        localStorage.setItem(storageKey, '1');
+                        syncToggle(false);
+                    });
+                    if (localStorage.getItem(storageKey) === '1') {
+                        boardBody.classList.remove('show');
+                        syncToggle(false);
+                    }
+                }
+
+                const toggle = document.getElementById('toggle-auditee-column');
+                if (toggle) {
+                    toggle.addEventListener('change', () => {
+                        document.body.classList.toggle('hide-auditee-answers', !toggle.checked);
+                    });
+                }
+
+                document.addEventListener('click', (event) => {
+                    const button = event.target.closest('.auditee-apply-btn');
+                    if (button) {
+                        this.applyAuditeeAnswer(button);
+                    }
+                });
+            }
+
+            // Copies one auditee's suggestion into the official form. Nothing is saved until the Assessor clicks Save.
+            applyAuditeeAnswer(button) {
+                const activityId = button.dataset.activityId;
+                const rating = button.dataset.rating || '';
+                let evidence = [];
+                try {
+                    evidence = JSON.parse(button.dataset.evidence || '[]');
+                } catch (error) {
+                    evidence = [];
+                }
+
+                const select = this.elementCache.ratingSelects.get(activityId)
+                    || document.querySelector(`select.activity-rating-select[data-activity-id="${activityId}"]`);
+                if (!this.canManageAssessment || this.status === 'finished' || !select || select.disabled) {
+                    this.showNotification('Form sedang terkunci. Jawaban auditee tidak dapat diterapkan.', 'warning');
+                    return;
+                }
+
+                if (rating) {
+                    select.value = rating;
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+
+                const cleanEvidence = (Array.isArray(evidence) ? evidence : [])
+                    .map(item => String(item).trim())
+                    .filter(Boolean);
+                const textarea = this.elementCache.evidenceInputs.get(activityId)
+                    || document.getElementById(`evidence_${activityId}`);
+                if (textarea && cleanEvidence.length) {
+                    const merged = Array.from(new Set([...this.getExistingEvidenceValues(activityId), ...cleanEvidence]));
+                    textarea.value = merged.join('\n');
+                    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                    this.updateEvidenceDisplay(activityId, textarea.value);
+                }
+
+                button.closest('.auditee-answer')?.classList.add('is-applied');
+                this.showNotification(
+                    `Jawaban <strong>${this.escapeHtml(button.dataset.userName || 'auditee')}</strong> diterapkan ke form. Klik <strong>Save</strong> untuk menyimpan nilai resmi.`,
+                    'success'
+                );
             }
 
             renderEvidenceDisplay(displayElement, values) {
@@ -4071,7 +4521,7 @@
 
                 if (status === 'finished') {
                     if (finishBtn) finishBtn.style.display = 'none';
-                    if (unlockBtn) unlockBtn.style.display = 'inline-flex';
+                    if (unlockBtn) unlockBtn.style.display = window.IS_SELF_ASSESSMENT_MODE ? 'none' : 'inline-flex';
                     if (statusBadge) {
                         statusBadge.className = 'assessment-status-chip status-finished';
                     }
@@ -4079,8 +4529,10 @@
                         statusText.textContent = 'Finished';
                     }
                     if (saveBtn) saveBtn.style.display = 'none';
+                    const submitBtn = document.getElementById('submit-self-assessment');
+                    if (submitBtn) submitBtn.style.display = 'none';
                 } else {
-                    if (finishBtn) finishBtn.style.display = 'inline-flex';
+                    if (finishBtn) finishBtn.style.display = window.IS_SELF_ASSESSMENT_MODE ? 'none' : 'inline-flex';
                     if (unlockBtn) unlockBtn.style.display = 'none';
                     if (statusBadge) {
                         statusBadge.className = 'assessment-status-chip status-draft';
@@ -4089,6 +4541,8 @@
                         statusText.textContent = 'Draft';
                     }
                     if (saveBtn) saveBtn.style.display = 'inline-flex';
+                    const submitBtn = document.getElementById('submit-self-assessment');
+                    if (submitBtn) submitBtn.style.display = 'inline-flex';
                 }
             }
 
@@ -5456,6 +5910,97 @@
         .notes-cell .assessment-textarea {
             width: 100%;
         }
+
+        /* Self-assessment answers from auditees (Assessor view) */
+        body.hide-auditee-answers .auditee-answer-column {
+            display: none;
+        }
+
+        .auditee-answer-cell {
+            background: #f8fbff;
+            font-size: 0.8rem;
+        }
+
+        .auditee-answer-list .auditee-answer {
+            padding: 0.25rem 0.35rem;
+            border-radius: 0.4rem;
+        }
+
+        .auditee-answer-list .auditee-answer + .auditee-answer {
+            border-top: 1px dashed #dbe4f0;
+        }
+
+        .auditee-answer.is-applied {
+            background: #e8f5ee;
+        }
+
+        .auditee-answer-name {
+            max-width: 110px;
+            color: #1f2d3d;
+        }
+
+        .auditee-rating-chip {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 1.6rem;
+            padding: 0.05rem 0.4rem;
+            border-radius: 999px;
+            font-weight: 700;
+            font-size: 0.72rem;
+            line-height: 1.3;
+            border: 1px solid transparent;
+        }
+
+        .auditee-rating-F { background: #198754; color: #fff; }
+        .auditee-rating-L { background: #0dcaf0; color: #042c55; }
+        .auditee-rating-P { background: #ffe69c; color: #5c4705; }
+        .auditee-rating-N { background: #f8d7da; color: #842029; }
+        .auditee-rating-none { background: #fff; color: #6c757d; border-color: #ced4da; }
+
+        .auditee-consensus {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.25rem;
+        }
+
+        .auditee-evidence summary {
+            cursor: pointer;
+            color: #0f6ad9;
+            font-size: 0.75rem;
+            margin-left: 1.1rem;
+        }
+
+        .auditee-evidence ul {
+            margin-left: 1.1rem;
+            color: #495057;
+        }
+
+        .auditee-avatar {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 2rem;
+            height: 2rem;
+            border-radius: 50%;
+            color: #fff;
+            font-weight: 700;
+            font-size: 0.75rem;
+            flex-shrink: 0;
+        }
+
+        .auditee-avatar-sm {
+            width: 0.6rem;
+            height: 0.6rem;
+        }
+
+        .auditee-color-0 { background: #0f6ad9; }
+        .auditee-color-1 { background: #8e44ad; }
+        .auditee-color-2 { background: #d35400; }
+        .auditee-color-3 { background: #16a085; }
+        .auditee-color-4 { background: #c0392b; }
+        .auditee-color-5 { background: #2c3e50; }
 
         .evidence-input-wrapper {
             display: flex;

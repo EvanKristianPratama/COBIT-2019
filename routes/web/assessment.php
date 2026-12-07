@@ -11,15 +11,21 @@ use App\Http\Controllers\Assessment\EvidenceController;
 use App\Http\Controllers\Assessment\GamoExcelExportController;
 use App\Http\Controllers\Assessment\MasterEvidenceController;
 use App\Http\Controllers\Assessment\MasterEvidenceDictionaryController;
+use App\Http\Controllers\Assessment\SelfAssessmentAssignmentController;
+use App\Http\Controllers\Assessment\SelfAssessmentController;
+use App\Http\Controllers\Assessment\SelfAssessmentReviewController;
 use App\Http\Controllers\Assessment\TargetMaturityController;
 use Illuminate\Support\Facades\Route;
 
-// Assessment Results & Reports (accessible by Auditee result-only or full assessment viewers)
-Route::middleware(['auth', 'permission:assessments.result.view|assessments.view'])->group(function () {
+// Assessment Results & Reports (accessible by Auditee result-only, self-assessment, or full assessment viewers)
+Route::middleware(['auth', 'permission:assessments.result.view|assessments.view|assessments.self-assess'])->group(function () {
     Route::get('/assessment', [AssessmentListController::class, 'index'])
         ->name('assessment.index');
     Route::get('/assessment/list', [AssessmentListController::class, 'index'])
         ->name('assessment.list');
+});
+
+Route::middleware(['auth', 'permission:assessments.result.view|assessments.view'])->group(function () {
 
     Route::get('/assessment/report-all', [AssessmentReportController::class, 'index'])
         ->name('assessment.report.all');
@@ -50,6 +56,44 @@ Route::middleware(['auth', 'permission:assessments.result.view|assessments.view'
         ->name('assessment.report-activity-pdf');
     Route::get('/assessment/{evalId}/score', [AssessmentEvalController::class, 'getMaturityScore'])
         ->name('assessment.score');
+});
+
+// Assessment Self-Assignment & Review routes (Assessor & Admin) — placed before {evalId} wildcard
+Route::middleware(['auth', 'approved.user', 'role_or_permission:admin|assessments.input'])->group(function () {
+    Route::get('/assessment/assignments', [SelfAssessmentAssignmentController::class, 'index'])
+        ->name('assessment.assignments.index');
+    Route::get('/assessment/assignments/context', [SelfAssessmentAssignmentController::class, 'context'])
+        ->name('assessment.assignments.context');
+    Route::post('/assessment/assignments', [SelfAssessmentAssignmentController::class, 'store'])
+        ->name('assessment.assignments.store');
+    Route::post('/assessment/assignments/gamo', [SelfAssessmentAssignmentController::class, 'syncGamo'])
+        ->name('assessment.assignments.sync-gamo');
+    Route::put('/assessment/assignments/{assignment}', [SelfAssessmentAssignmentController::class, 'update'])
+        ->name('assessment.assignments.update');
+    Route::delete('/assessment/assignments/{assignment}', [SelfAssessmentAssignmentController::class, 'destroy'])
+        ->name('assessment.assignments.destroy');
+
+    Route::get('/assessment/{evalId}/self-assessment/review', [SelfAssessmentReviewController::class, 'show'])
+        ->name('assessment.self-assessment.review');
+    Route::post('/assessment/{evalId}/self-assessment/review/adopt', [SelfAssessmentReviewController::class, 'adopt'])
+        ->name('assessment.self-assessment.adopt');
+});
+
+// Auditee Self-Assessment Workspace routes
+Route::middleware(['auth', 'approved.user', 'role_or_permission:admin|assessments.self-assess|assessments.input'])->group(function () {
+    Route::get('/assessment/{evalId}/self-assessment', [SelfAssessmentController::class, 'show'])
+        ->name('assessment.self-assessment.show');
+    Route::get('/assessment/{evalId}/self-assessment/load', [SelfAssessmentController::class, 'load'])
+        ->name('assessment.self-assessment.load');
+    Route::post('/assessment/{evalId}/self-assessment/save', [SelfAssessmentController::class, 'save'])
+        ->name('assessment.self-assessment.save');
+    Route::post('/assessment/{evalId}/self-assessment/submit', [SelfAssessmentController::class, 'submit'])
+        ->name('assessment.self-assessment.submit');
+    Route::post('/assessment/{evalId}/self-assessment/evidence', [SelfAssessmentController::class, 'storeEvidence'])
+        ->name('assessment.self-assessment.evidence.store');
+    Route::put('/assessment/{evalId}/self-assessment/evidence/{evidenceId}', [SelfAssessmentController::class, 'updateEvidence'])
+        ->whereNumber('evidenceId')
+        ->name('assessment.self-assessment.evidence.update');
 });
 
 // Assessment Detail, Evidence & Target Maturity read routes

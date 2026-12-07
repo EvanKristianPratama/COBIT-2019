@@ -23,7 +23,6 @@ class AssessmentResultService
     public function build(MstEval $evaluation, User $user): array
     {
         $report = $this->assessmentReport->buildSingleAssessmentReport($evaluation);
-        $isRaciScoped = $this->cobitRoleAccess->isRaciScoped($user);
         $objectiveRaci = $this->cobitRoleAccess->objectiveRaciFor($user);
 
         $scopes = $report['allScopes']
@@ -32,7 +31,7 @@ class AssessmentResultService
             ->all();
 
         $gamoRows = $report['objectives']
-            ->map(function ($objective) use ($report, $scopes, $objectiveRaci, $isRaciScoped): array {
+            ->map(function ($objective) use ($report, $scopes, $objectiveRaci): array {
                 $objectiveId = $objective->objective_id;
                 $raci = $objectiveRaci[$objectiveId] ?? null;
 
@@ -46,7 +45,7 @@ class AssessmentResultService
                         ->all(),
                     'target' => $report['targetCapabilityMap'][$objectiveId] ?? null,
                     'raci' => $raci,
-                    'can_open_detail' => ! $isRaciScoped || $raci !== null,
+                    'can_open_detail' => true,
                 ];
             })
             ->filter(fn (array $row): bool => collect($row['scores'])->contains(fn ($score): bool => $score !== null))
@@ -58,7 +57,7 @@ class AssessmentResultService
             'scopes' => $scopes,
             'gamoRows' => $gamoRows,
             'targetMaturity' => $report['targetMaturity'],
-            'isRaciScoped' => $isRaciScoped,
+            'isRaciScoped' => false,
             'hasCobitRoles' => $this->cobitRoleAccess->roleIdsFor($user) !== [],
             'radar' => $this->radarData($scopes, $gamoRows),
         ];

@@ -55,6 +55,11 @@ class User extends Authenticatable
         return $this->hasMany(AccessAssignment::class);
     }
 
+    public function selfAssessmentAssignments(): HasMany
+    {
+        return $this->hasMany(SelfAssessmentAssignment::class, 'user_id', 'id');
+    }
+
     public function organizationMappings(): HasMany
     {
         return $this->hasMany(TrsUserOrganization::class)

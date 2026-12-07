@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Facades\Crypt;
 
@@ -51,6 +52,11 @@ class MstEval extends Model
     public function accessAssignments(): MorphMany
     {
         return $this->morphMany(AccessAssignment::class, 'assignable');
+    }
+
+    public function selfAssessmentAssignments(): HasMany
+    {
+        return $this->hasMany(SelfAssessmentAssignment::class, 'eval_id', 'eval_id');
     }
 
     /**

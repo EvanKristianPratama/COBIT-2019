@@ -11,6 +11,7 @@ final class PermissionCatalog
     public const DesignFactorsInput = 'design-factors.input';
     public const AssessmentsResultView = 'assessments.result.view';
     public const AssessmentsView = 'assessments.view';
+    public const AssessmentsSelfAssess = 'assessments.self-assess';
     public const AssessmentsInput = 'assessments.input';
     public const SpreadsheetUse = 'spreadsheet.use';
 
@@ -27,6 +28,7 @@ final class PermissionCatalog
             self::DesignFactorsInput,
             self::AssessmentsResultView,
             self::AssessmentsView,
+            self::AssessmentsSelfAssess,
             self::AssessmentsInput,
             self::SpreadsheetUse,
         ];
@@ -48,14 +50,14 @@ final class PermissionCatalog
             self::DesignFactorsInput,
             self::AssessmentsResultView,
             self::AssessmentsView,
+            self::AssessmentsSelfAssess,
             self::AssessmentsInput,
             self::SpreadsheetUse,
         ];
     }
 
     /**
-     * Abilities a read-only Auditee profile can never hold: writes/admin, plus the assessment
-     * detail & evidence page, which shows every activity and would bypass the COBIT RACI filter.
+     * Abilities a read-only Auditee profile can never hold (admin and write/input actions).
      *
      * @return list<string>
      */
@@ -65,7 +67,6 @@ final class PermissionCatalog
             self::UsersManage,
             self::RolesManage,
             self::DesignFactorsInput,
-            self::AssessmentsView,
             self::AssessmentsInput,
         ];
     }
@@ -83,6 +84,7 @@ final class PermissionCatalog
             self::DesignFactorsInput => 'Input Design Factor',
             self::AssessmentsResultView => 'Lihat Hasil Assessment',
             self::AssessmentsView => 'Lihat Detail & Evidence Assessment',
+            self::AssessmentsSelfAssess => 'Isi Self Assessment',
             self::AssessmentsInput => 'Input Assessment',
             self::SpreadsheetUse => 'Gunakan Spreadsheet Tools',
         ];

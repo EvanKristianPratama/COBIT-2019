@@ -15,6 +15,16 @@
     $statusLabel = ($evaluation->status ?? '') === 'finished' ? 'Finish' : 'Draft';
     $statusBadge = ($evaluation->status ?? '') === 'finished' ? 'bg-success' : 'bg-secondary';
     $organizationName = $evaluation->organization?->organization_name ?? $evaluation->user?->organisasi ?? '-';
+
+    // Auditee self-assessment lives on the same row: the assigned assessment is the one they fill in.
+    $selfAssignment = $evaluation->self_assignment ?? null;
+    $canManageEvaluation = (bool) ($evaluation->can_manage ?? false);
+    $selfAssessmentUrl = $selfAssignment ? route('assessment.self-assessment.show', $evaluation->encrypted_id) : null;
+    $selfFinished = ($evaluation->status ?? '') === 'finished';
+    $selfTotal = (int) ($selfAssignment?->total_activities_count ?? 0);
+    $selfFilled = (int) ($selfAssignment?->filled_activities_count ?? 0);
+    $selfPercent = $selfTotal > 0 ? (int) round(min(100, ($selfFilled / $selfTotal) * 100)) : 0;
+    $useSelfAssessmentLink = $selfAssignment && ! $canManageEvaluation;
 @endphp
 
 @foreach($scopeRows as $scopeIndex => $scope)
@@ -34,6 +44,7 @@
         $detailUrl = $scope['id']
             ? route('assessment.show', ['evalId' => $evaluation->encrypted_id, 'scope_id' => $scope['id']])
             : route('assessment.show', $evaluation->encrypted_id);
+        $scopeLinkUrl = $useSelfAssessmentLink ? $selfAssessmentUrl : $detailUrl;
     @endphp
 
     <tr>
@@ -45,8 +56,8 @@
 
         <td data-column="scope" class="align-middle">
             @if($scope['id'])
-                @can('assessments.view')
-                    <a href="{{ $detailUrl }}" class="text-decoration-none text-dark">
+                @if($useSelfAssessmentLink || auth()->user()?->can('assessments.view'))
+                    <a href="{{ $scopeLinkUrl }}" class="text-decoration-none text-dark">
                         <span class="badge bg-white text-primary border">Scope {{ $scope['number'] }}</span>
                         @if(filled($scope['name']) && strtolower($scope['name']) !== 'default')
                             <span class="small d-block mt-1">{{ $scope['name'] }}</span>
@@ -57,7 +68,7 @@
                     @if(filled($scope['name']) && strtolower($scope['name']) !== 'default')
                         <span class="small d-block mt-1">{{ $scope['name'] }}</span>
                     @endif
-                @endcan
+                @endif
             @else
                 <span class="small text-muted">Belum ada scope</span>
             @endif
@@ -87,12 +98,49 @@
         @endif
 
         <td class="text-center align-middle">
-            <div class="assessment-row-actions">
-                @can('assessments.view')
-                    <a href="{{ $detailUrl }}" class="btn btn-sm btn-outline-primary" title="Buka scope">
-                        <i class="fas fa-eye me-1"></i> Detail
+            @if($scopeIndex === 0 && $selfAssignment)
+                {{-- Auditee task card: status, assigned GAMO, progress, and the entry button stay together. --}}
+                <div class="self-task">
+                    <div class="self-task__head">
+                        <span class="self-task__label"><i class="fas fa-user-edit me-1"></i>Tugas Anda</span>
+                        <span class="badge {{ $selfFinished ? 'bg-success' : $selfAssignment->statusBadgeClass() }}">
+                            {{ $selfFinished ? 'Finish' : $selfAssignment->statusLabel() }}
+                        </span>
+                    </div>
+                    <div class="self-task__gamos">
+                        @forelse($selfAssignment->assigned_objective_ids ?? [] as $objectiveId)
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ $objectiveId }}</span>
+                        @empty
+                            <span class="small text-muted">Belum ada GAMO</span>
+                        @endforelse
+                    </div>
+                    <div class="self-task__progress" title="{{ $selfFilled }} dari {{ $selfTotal }} activity terisi">
+                        <div class="self-task__progress-text">
+                            <span>Progres</span>
+                            <span>{{ $selfFilled }}/{{ $selfTotal }} activity</span>
+                        </div>
+                        <div class="progress" role="progressbar" aria-valuenow="{{ $selfPercent }}" aria-valuemin="0" aria-valuemax="100">
+                            <div class="progress-bar {{ $selfPercent >= 100 ? 'bg-success' : '' }}" style="width: {{ $selfPercent }}%"></div>
+                        </div>
+                    </div>
+                    @if(filled($selfAssignment->assessor_note))
+                        <div class="self-task__note" title="{{ $selfAssignment->assessor_note }}">
+                            <i class="fas fa-comment-dots me-1"></i>{{ \Illuminate\Support\Str::limit($selfAssignment->assessor_note, 60) }}
+                        </div>
+                    @endif
+                    <a href="{{ $selfAssessmentUrl }}" class="btn btn-sm w-100 {{ $selfFinished ? 'btn-outline-primary' : 'btn-primary' }}" title="Isi rating N/P/L/F dan evidence untuk GAMO yang ditugaskan">
+                        <i class="fas {{ $selfFinished ? 'fa-eye' : 'fa-pen' }} me-1"></i> {{ $selfFinished ? 'Lihat Jawaban' : 'Isi Self Assessment' }}
                     </a>
-                @endcan
+                </div>
+            @endif
+            <div class="assessment-row-actions">
+                @if(! $useSelfAssessmentLink)
+                    @can('assessments.view')
+                        <a href="{{ $detailUrl }}" class="btn btn-sm btn-outline-primary" title="Buka scope">
+                            <i class="fas fa-eye me-1"></i> Detail
+                        </a>
+                    @endcan
+                @endif
                 <a href="{{ route('assessment.result', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-success" title="Spiderweb & nilai GAMO">
                     <i class="fas fa-spider me-1"></i> Hasil
                 </a>

@@ -42,7 +42,7 @@
         </div>
     </div>
 
-    {{-- Error Messages --}}
+    {{-- Error & Status Messages --}}
     @if($errors->any())
         <div class="alert alert-danger alert-dismissible fade show" role="alert">
             <strong>Error!</strong> {{ $errors->first() }}
@@ -50,8 +50,24 @@
         </div>
     @endif
 
+    @php
+        $selfAssignmentsCollection = $selfAssessmentAssignments ?? collect();
+        $selfAssignmentCount = $selfAssignmentsCollection->count();
+        $hasAnyListedAssessment = $totalAssessments > 0
+            || $myAssessments->total() > 0
+            || $assignedAssessments->total() > 0;
+    @endphp
+
+    @if(auth()->user()->isAdmin() || auth()->user()->can(\App\Support\Authorization\PermissionCatalog::AssessmentsInput))
+        <div class="d-flex flex-wrap justify-content-end align-items-center gap-3 mb-4">
+            <a href="{{ route('assessment.assignments.index') }}" class="btn btn-outline-primary rounded-pill px-3 fw-bold">
+                <i class="fas fa-user-plus me-2"></i>Manage &amp; Assign Auditee
+            </a>
+        </div>
+    @endif
+
     {{-- Assessments List --}}
-    @if($totalAssessments > 0)
+    @if($hasAnyListedAssessment)
         {{-- My Assessments Section --}}
         @if($myAssessments->count() > 0)
             <div class="mb-5 assessment-table-section">
@@ -142,6 +158,12 @@
                         <h4 class="section-title">
                             Assessment Ditugaskan ({{ $assignedAssessments->total() }})
                         </h4>
+                        @if($selfAssignmentCount > 0)
+                            <p class="text-muted small mb-0 mt-1">
+                                <i class="fas fa-user-edit me-1 text-primary"></i>
+                                Anda ditugaskan mengisi {{ $selfAssignmentCount }} assessment. Klik <strong>Isi Self Assessment</strong> pada barisnya untuk mengisi rating N/P/L/F dan evidence GAMO Anda.
+                            </p>
+                        @endif
                     </div>
                     <div>
                         @if($myAssessments->total() === 0)
@@ -285,6 +307,7 @@ document.getElementById('duplicateAssessmentForm').addEventListener('submit', fu
 </script>
 @endcan
 
+@can('assessments.input')
 {{-- Assessor Info Modal (POC) --}}
 <div class="modal fade" id="assessorModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="assessorModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -325,11 +348,16 @@ document.getElementById('duplicateAssessmentForm').addEventListener('submit', fu
                     </div> 
 
                     <div class="mb-3">
-                        <label class="form-label fw-semibold small text-uppercase text-muted d-flex justify-content-between align-items-center">
-                            Target Domain
-                        </label>
-                        
-                        <div class="gamo-selector border rounded p-3 bg-light-subtle" style="max-height: 300px; overflow-y: auto;">
+                        <label for="assessment_scope_choice" class="form-label fw-semibold small text-uppercase text-muted">Pilih Scope</label>
+                        <select class="form-select" id="assessment_scope_choice" aria-describedby="assessment_scope_help">
+                            <option value="">— Pilih scope —</option>
+                            <optgroup label="Scope tersimpan" id="assessment_scope_saved_group"></optgroup>
+                            <option value="__ALL__">Semua GAMO (40 GAMO COBIT 2019 Core Model)</option>
+                            <option value="__CUSTOM__">+ Scope baru (pilih GAMO manual)</option>
+                        </select>
+                        <div id="assessment_scope_preview" class="small mt-2" aria-live="polite"></div>
+
+                        <div id="assessment_scope_gamo_panel" class="gamo-selector border rounded p-3 bg-light-subtle mt-2 d-none" style="max-height: 300px; overflow-y: auto;">
                             
                             <div class="mb-3">
                                 <div class="fw-bold text-dark small mb-2 border-bottom pb-1">Evaluate, Direct and Monitor (EDM)</div>
@@ -437,7 +465,7 @@ document.getElementById('duplicateAssessmentForm').addEventListener('submit', fu
                             </div>
 
                         </div>
-                        <div class="form-text text-muted small mt-2"><i class="fas fa-info-circle me-1"></i> Pilih satu atau lebih domain yang akan menjadi fokus assessment.</div>
+                        <div id="assessment_scope_help" class="form-text text-muted small mt-2"><i class="fas fa-info-circle me-1"></i> Pakai scope dari assessment sebelumnya, semua GAMO, atau buat scope baru. GAMO tetap bisa diubah sebelum lanjut.</div>
                     </div>
                 </form>
             </div>
@@ -454,6 +482,7 @@ document.getElementById('duplicateAssessmentForm').addEventListener('submit', fu
 <form id="createAssessmentFormSticky" action="{{ route('assessment.create') }}" method="POST" class="d-none">
     @csrf
 </form>
+@endcan
 
 <div class="sticky-action-group">
     <a href="{{ url('/') }}" class="sticky-action-btn btn btn-light" title="Beranda">
@@ -465,6 +494,135 @@ document.getElementById('duplicateAssessmentForm').addEventListener('submit', fu
 <script>
 let targetUrl = '';
 let currentAction = '';
+const SCOPE_LIBRARY = @json($scopeLibrary ?? []);
+
+// "Pilih Scope": a scope choice only checks GAMO boxes; the checked boxes stay the submitted source of truth.
+const assessmentScopePicker = (() => {
+    const select = document.getElementById('assessment_scope_choice');
+    if (!select) {
+        return null;
+    }
+
+    const savedGroup = document.getElementById('assessment_scope_saved_group');
+    const preview = document.getElementById('assessment_scope_preview');
+    const gamoPanel = document.getElementById('assessment_scope_gamo_panel');
+    const nameInput = document.getElementById('nama_scope');
+    const orgInput = document.getElementById('assessment_organization_id');
+    let autoFilledName = '';
+
+    const checkboxes = () => Array.from(document.querySelectorAll('.gamo-checkbox'));
+    const checkedCodes = () => checkboxes().filter(cb => cb.checked).map(cb => cb.value);
+    const setChecked = (codes) => {
+        const wanted = new Set(codes);
+        checkboxes().forEach(cb => { cb.checked = wanted.has(cb.value); });
+    };
+    const escapeHtml = (value) => {
+        const div = document.createElement('div');
+        div.textContent = String(value ?? '');
+        return div.innerHTML;
+    };
+    const fillName = (name) => {
+        if (!nameInput) return;
+        if (nameInput.value.trim() === '' || nameInput.value === autoFilledName) {
+            nameInput.value = name;
+            autoFilledName = name;
+        }
+    };
+    const showPanel = (visible) => gamoPanel.classList.toggle('d-none', !visible);
+
+    const renderOptions = () => {
+        const orgId = orgInput ? String(orgInput.value || '') : '';
+        const items = SCOPE_LIBRARY.filter(item => !orgId || String(item.organization_id ?? '') === orgId);
+        savedGroup.innerHTML = '';
+        if (items.length === 0) {
+            const empty = document.createElement('option');
+            empty.disabled = true;
+            empty.textContent = 'Belum ada scope tersimpan untuk organisasi ini';
+            savedGroup.appendChild(empty);
+            return;
+        }
+        items.forEach(item => {
+            const option = document.createElement('option');
+            option.value = item.key;
+            option.textContent = `${item.nama_scope} — ${item.gamos.length} GAMO (${item.source})`;
+            savedGroup.appendChild(option);
+        });
+    };
+
+    const renderPreview = () => {
+        const codes = checkedCodes();
+        if (!select.value) {
+            preview.innerHTML = '';
+            return;
+        }
+        if (codes.length === 0) {
+            preview.innerHTML = '<span class="text-muted">Belum ada GAMO dipilih.</span>';
+            return;
+        }
+        const chips = codes.map(code => `<span class="badge bg-primary-subtle text-primary border">${escapeHtml(code)}</span>`).join(' ');
+        const editButton = gamoPanel.classList.contains('d-none')
+            ? '<button type="button" class="btn btn-link btn-sm p-0 ms-1" data-scope-edit>Ubah GAMO</button>'
+            : '';
+        preview.innerHTML = `<div class="d-flex flex-wrap gap-1 align-items-center"><span class="text-muted me-1">${codes.length} GAMO:</span>${chips}${editButton}</div>`;
+    };
+
+    const applyChoice = () => {
+        const value = select.value;
+        if (value === '') {
+            setChecked([]);
+            showPanel(false);
+        } else if (value === '__ALL__') {
+            setChecked(checkboxes().map(cb => cb.value));
+            showPanel(false);
+            fillName('Semua GAMO');
+        } else if (value === '__CUSTOM__') {
+            showPanel(true);
+        } else {
+            const scope = SCOPE_LIBRARY.find(item => item.key === value);
+            setChecked(scope ? scope.gamos : []);
+            showPanel(false);
+            if (scope) fillName(scope.nama_scope);
+        }
+        renderPreview();
+    };
+
+    select.addEventListener('change', applyChoice);
+    preview.addEventListener('click', (event) => {
+        if (event.target.closest('[data-scope-edit]')) {
+            showPanel(true);
+            renderPreview();
+        }
+    });
+    checkboxes().forEach(cb => cb.addEventListener('change', () => {
+        // A hand-edited GAMO set is no longer the saved scope, so mark it as a new scope.
+        if (select.value !== '__CUSTOM__') {
+            select.value = '__CUSTOM__';
+            showPanel(true);
+        }
+        renderPreview();
+    }));
+    if (orgInput && orgInput.tagName === 'SELECT') {
+        orgInput.addEventListener('change', () => {
+            const wasSavedScope = select.value !== '' && !select.value.startsWith('__');
+            renderOptions();
+            if (wasSavedScope) {
+                select.value = '';
+                applyChoice();
+            }
+        });
+    }
+
+    const reset = () => {
+        autoFilledName = '';
+        renderOptions();
+        select.value = '';
+        applyChoice();
+    };
+
+    reset();
+
+    return { reset };
+})();
 
 
 
@@ -481,6 +639,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 document.getElementById('assessorForm').reset();
                 // Uncheck all checkboxes
                 document.querySelectorAll('.gamo-checkbox').forEach(cb => cb.checked = false);
+                assessmentScopePicker?.reset();
             }
         }
     });
@@ -495,8 +654,8 @@ document.addEventListener('DOMContentLoaded', function() {
             if (selectedGamos.length === 0) {
                 Swal.fire({
                     icon: 'warning',
-                    title: 'Domain Belum Dipilih',
-                    text: 'Mohon pilih minimal satu domain untuk melanjutkan.'
+                    title: 'Scope Belum Dipilih',
+                    text: 'Mohon pilih scope atau minimal satu GAMO untuk melanjutkan.'
                 });
                 return;
             }
@@ -1139,6 +1298,38 @@ document.querySelectorAll('.assessment-table-section').forEach((section) => {
     margin: 0 auto;
 }
 .assessment-row-actions .btn, .assessment-row-actions form { width: 100%; }
+.self-task {
+    max-width: 195px;
+    margin: 0 auto 0.4rem;
+    padding: 0.45rem 0.5rem;
+    text-align: left;
+    border: 1px solid rgba(13, 110, 253, 0.2);
+    background: rgba(13, 110, 253, 0.04);
+    border-radius: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+.self-task__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem;
+}
+.self-task__label { font-size: 0.72rem; font-weight: 600; color: #0d6efd; white-space: nowrap; }
+.self-task .badge { font-size: 0.66rem; }
+.self-task__gamos { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.self-task__progress-text {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.25rem;
+    font-size: 0.68rem;
+    color: #6c757d;
+    margin-bottom: 0.15rem;
+}
+.self-task__progress .progress { height: 5px; }
+.self-task__note { font-size: 0.68rem; color: #6c757d; overflow-wrap: anywhere; }
 .table-filter-btn {
     font-size: 0.8125rem;
     font-weight: 500;

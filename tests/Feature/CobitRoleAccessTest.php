@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\CobitStakeholderGroup;
+use App\Enums\UserAccessProfile;
 use App\Models\MstActivities;
 use App\Models\MstEval;
 use App\Models\MstObjective;
@@ -312,7 +313,7 @@ class CobitRoleAccessTest extends TestCase
             ->assertSee('EDM01.01');
     }
 
-    public function test_result_page_only_opens_detail_for_gamo_with_user_raci(): void
+    public function test_result_page_allows_opening_every_gamo_detail_for_auditee_while_keeping_raci_badge(): void
     {
         $user = $this->auditee([self::BOARD]);
         $evaluation = MstEval::create(['user_id' => $user->id, 'organization_id' => 1]);
@@ -331,11 +332,14 @@ class CobitRoleAccessTest extends TestCase
 
         $result = app(AssessmentResultService::class)->build($evaluation, $user);
 
+        $this->assertFalse($result['isRaciScoped']);
         $this->assertSame(['EDM01', 'BAI01'], $result['radar']['labels']);
         $this->assertSame([3.0, 2.0], $result['radar']['datasets'][0]['data']);
         $this->assertSame('Governance', $result['gamoRows'][0]['objective_name']);
+        $this->assertSame('A', $result['gamoRows'][0]['raci']);
+        $this->assertNull($result['gamoRows'][1]['raci']);
         $this->assertTrue($result['gamoRows'][0]['can_open_detail']);
-        $this->assertFalse($result['gamoRows'][1]['can_open_detail']);
+        $this->assertTrue($result['gamoRows'][1]['can_open_detail']);
     }
 
     public function test_activity_visibility_prunes_invisible_activities_and_empty_practices(): void
@@ -480,7 +484,7 @@ class CobitRoleAccessTest extends TestCase
         if ($user->role === 'admin') {
             $user->assignRole('admin');
         } elseif (! $user->requiresAdminApproval()) {
-            $user->syncPermissions([PermissionCatalog::CobitView, PermissionCatalog::AssessmentsResultView]);
+            $user->syncPermissions(UserAccessProfile::Viewer->defaultPermissions());
         }
 
         return $user;

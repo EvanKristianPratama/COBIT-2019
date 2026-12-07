@@ -41,6 +41,26 @@ class UserOrganizationService
         $this->syncResolvedOrganizations($user, $organizations, $primaryOrganizationId, $assignedBy);
     }
 
+    /**
+     * Attach one organization additively without revoking any existing organization memberships.
+     */
+    public function attachOrganization(User $user, int $organizationId, ?User $assignedBy = null): void
+    {
+        if ($organizationId <= 0) {
+            return;
+        }
+
+        $existingIds = $user->organizationIds();
+        if (in_array($organizationId, $existingIds, true) && $user->rawOrganizationId() !== null) {
+            return;
+        }
+
+        $mergedIds = array_values(array_unique([...$existingIds, $organizationId]));
+        $preferredPrimary = $user->rawOrganizationId() ?? $organizationId;
+
+        $this->syncFromIds($user, $mergedIds, $assignedBy, $preferredPrimary);
+    }
+
     public function syncFromNames(User $user, ?string $primaryOrganization, ?string $additionalOrganizations = null, ?User $assignedBy = null): void
     {
         $organizations = OrganizationNameNormalizer::unique(array_merge(

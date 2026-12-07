@@ -2,8 +2,10 @@
 
 namespace App\Services\Assessment\List;
 
+use App\Models\MstActivities;
 use App\Models\MstOrganization;
 use App\Models\MstEval;
+use App\Models\SelfAssessmentAssignment;
 use App\Models\TargetCapability;
 use App\Models\TargetMaturity;
 use App\Models\TrsActivityeval;
@@ -12,6 +14,8 @@ use App\Models\TrsObjectiveScore;
 use App\Models\TrsScoping;
 use App\Models\User;
 use App\Services\Assessment\Access\AssessmentAccessService;
+use App\Services\Assessment\Scope\AssessmentScopeService;
+use App\Support\Authorization\PermissionCatalog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +24,8 @@ use Illuminate\Support\Facades\Schema;
 class AssessmentListService
 {
     public function __construct(
-        private readonly AssessmentAccessService $assessmentAccessService
+        private readonly AssessmentAccessService $assessmentAccessService,
+        private readonly AssessmentScopeService $assessmentScopeService
     ) {
     }
 
@@ -88,9 +93,19 @@ class AssessmentListService
         $applyYearFilter($myQuery);
         $applySorting($myQuery);
 
+        $hasSelfAssessmentTable = Schema::hasTable('trs_self_assessment_assignments');
         $assignedQuery = $this->assessmentAccessService
             ->queryAccessible($user)
-            ->when($hasVisibilityColumn, fn (Builder $query) => $query->where('mst_eval.show_on_user_page', true))
+            ->when($hasVisibilityColumn, function (Builder $query) use ($user, $hasSelfAssessmentTable): void {
+                // A hidden assessment stays listed for auditees assigned to fill it in.
+                $query->where(function (Builder $builder) use ($user, $hasSelfAssessmentTable): void {
+                    $builder->where('mst_eval.show_on_user_page', true)
+                        ->when($hasSelfAssessmentTable, fn (Builder $visible) => $visible->orWhereHas(
+                            'selfAssessmentAssignments',
+                            fn (Builder $assignmentQuery) => $assignmentQuery->where('user_id', $user->id)
+                        ));
+                });
+            })
             ->with(['user', 'organization', 'maturityScore', 'accessAssignments'])
             ->where('mst_eval.user_id', '!=', $user->id);
         $applyOrgFilter($assignedQuery);
@@ -104,8 +119,13 @@ class AssessmentListService
             collect($myAssessments->items())->merge($assignedAssessments->items())
         );
 
+        $selfAssessmentAssignments = $this->loadUserSelfAssessmentAssignments($user, $activeOrgIds);
+        $selfAssignmentsByEval = $selfAssessmentAssignments->keyBy('eval_id');
+
         foreach (collect($myAssessments->items())->merge($assignedAssessments->items()) as $evaluation) {
             $evaluation->can_manage = $this->assessmentAccessService->canManage($user, $evaluation);
+            // An auditee's assigned assessment row doubles as their self-assessment entry point.
+            $evaluation->self_assignment = $selfAssignmentsByEval->get($evaluation->eval_id);
         }
 
         $statsQuery = $this->assessmentAccessService->queryAccessible($user)
@@ -122,9 +142,23 @@ class AssessmentListService
             ->filter()
             ->values();
 
+        // Scopes from earlier assessments the user can open, offered in the "Pilih Scope" create modal.
+        $scopeLibrary = $user->can(PermissionCatalog::AssessmentsInput)
+            ? $this->assessmentScopeService->reusableScopes(
+                $this->assessmentAccessService
+                    ->queryAccessible($user)
+                    ->whereIn('mst_eval.organization_id', $organizationOptions->pluck('organization_id')->all())
+                    ->pluck('mst_eval.eval_id')
+                    ->map(fn ($id): int => (int) $id)
+                    ->all()
+            )
+            : [];
+
         return [
             'myAssessments' => $myAssessments,
             'assignedAssessments' => $assignedAssessments,
+            'selfAssessmentAssignments' => $selfAssessmentAssignments,
+            'scopeLibrary' => $scopeLibrary,
             'totalAssessments' => $totalAssessments,
             'finishedAssessments' => $finishedAssessments,
             'draftAssessments' => max(0, $totalAssessments - $finishedAssessments),
@@ -142,12 +176,36 @@ class AssessmentListService
      */
     public function getAdminIndexData(array $filters = []): array
     {
+        return $this->getDirectoryData(null, $filters);
+    }
+
+    /**
+     * Shared directory dataset for Admin (/admin/assessments) and Assessor (/assessment/assignments).
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    public function getDirectoryData(?User $scopedUser = null, array $filters = []): array
+    {
         $sortBy = strtolower((string) ($filters['sort_by'] ?? $filters['sort'] ?? 'created_at'));
         $sortDirection = strtolower((string) ($filters['sort_direction'] ?? $filters['direction'] ?? $filters['order'] ?? 'desc')) === 'asc' ? 'asc' : 'desc';
+        $isScopedToAssessor = $scopedUser !== null && ! $scopedUser->isAdmin();
+        $hasSelfAssessmentsTable = Schema::hasTable('trs_self_assessment_assignments');
 
-        $query = MstEval::query()
+        $baseQuery = $isScopedToAssessor
+            ? $this->assessmentAccessService->queryAccessible($scopedUser)
+            : MstEval::query();
+
+        $query = (clone $baseQuery)
             ->with(['user', 'organization', 'maturityScore'])
             ->withCount('accessAssignments');
+
+        if ($hasSelfAssessmentsTable) {
+            $query->withCount([
+                'selfAssessmentAssignments',
+                'selfAssessmentAssignments as submitted_self_assessments_count' => fn (Builder $subQuery) => $subQuery->where('status', SelfAssessmentAssignment::STATUS_SUBMITTED),
+            ]);
+        }
 
         if (in_array($sortBy, ['year', 'tahun'], true)) {
             $query->orderByRaw(
@@ -164,7 +222,7 @@ class AssessmentListService
         $evaluations = $query->paginate(15)->withQueryString();
         $this->enrichEvaluations(collect($evaluations->items()));
 
-        $baseStatsQuery = MstEval::query();
+        $baseStatsQuery = clone $baseQuery;
 
         $stats = [
             'total' => (clone $baseStatsQuery)->count(),
@@ -180,14 +238,18 @@ class AssessmentListService
         ];
         $stats['draft'] = max(0, $stats['total'] - $stats['finished']);
 
+        $organizationOptions = $isScopedToAssessor
+            ? $scopedUser->assignedOrganizations()
+            : MstOrganization::query()
+                ->where('is_active', true)
+                ->orderBy('organization_name')
+                ->get(['organization_id', 'organization_name']);
+
         return [
             'evaluations' => $evaluations,
             'stats' => $stats,
-            'organizationOptions' => MstOrganization::query()
-                ->where('is_active', true)
-                ->orderBy('organization_name')
-                ->get(['organization_id', 'organization_name']),
-            'yearOptions' => MstEval::query()
+            'organizationOptions' => $organizationOptions,
+            'yearOptions' => (clone $baseStatsQuery)
                 ->selectRaw("DISTINCT COALESCE(NULLIF(mst_eval.tahun, ''), SUBSTR(mst_eval.created_at, 1, 4)) as opt_year")
                 ->orderByDesc('opt_year')
                 ->pluck('opt_year')
@@ -196,6 +258,76 @@ class AssessmentListService
             'sortBy' => $sortBy,
             'sortDirection' => $sortDirection,
         ];
+    }
+
+    /**
+     * @param  list<int>  $activeOrgIds
+     * @return Collection<int, SelfAssessmentAssignment>
+     */
+    private function loadUserSelfAssessmentAssignments(User $user, array $activeOrgIds): Collection
+    {
+        if (
+            ! Schema::hasTable('trs_self_assessment_assignments')
+            || ! Schema::hasTable('trs_self_assessment_gamos')
+            || ! Schema::hasTable('trs_self_assessment_entries')
+        ) {
+            return collect();
+        }
+
+        $assignments = SelfAssessmentAssignment::query()
+            ->where('user_id', $user->id)
+            ->with([
+                'evaluation.organization',
+                'assigner:id,name,email',
+                'gamos',
+                'entries:id,assignment_id,activity_id,level_achieved,evidence,notes,updated_at',
+            ])
+            ->when($activeOrgIds !== [], function (Builder $query) use ($activeOrgIds): void {
+                $query->whereHas('evaluation', function (Builder $evalQuery) use ($activeOrgIds): void {
+                    $evalQuery->whereIn('organization_id', $activeOrgIds);
+                });
+            })
+            ->orderByDesc('updated_at')
+            ->get();
+
+        if ($assignments->isEmpty()) {
+            return $assignments;
+        }
+
+        $hasActivitiesTable = Schema::hasTable('mst_activities') && Schema::hasTable('mst_practice');
+        $objectiveActivityCounts = collect();
+
+        if ($hasActivitiesTable) {
+            $allObjectiveIds = $assignments
+                ->flatMap(fn (SelfAssessmentAssignment $assignment): array => $assignment->objectiveIds())
+                ->unique()
+                ->values()
+                ->all();
+
+            if ($allObjectiveIds !== []) {
+                $objectiveActivityCounts = MstActivities::query()
+                    ->join('mst_practice', 'mst_activities.practice_id', '=', 'mst_practice.practice_id')
+                    ->whereIn('mst_practice.objective_id', $allObjectiveIds)
+                    ->select('mst_practice.objective_id', DB::raw('COUNT(mst_activities.activity_id) as total_count'))
+                    ->groupBy('mst_practice.objective_id')
+                    ->pluck('total_count', 'objective_id');
+            }
+        }
+
+        foreach ($assignments as $assignment) {
+            $objectiveIds = $assignment->objectiveIds();
+            $totalActivities = collect($objectiveIds)
+                ->sum(fn (string $objectiveId): int => (int) ($objectiveActivityCounts[$objectiveId] ?? 0));
+            $filledActivities = $assignment->entries
+                ->filter(fn ($entry): bool => filled($entry->level_achieved) || filled($entry->evidence))
+                ->count();
+
+            $assignment->setAttribute('assigned_objective_ids', $objectiveIds);
+            $assignment->setAttribute('total_activities_count', $totalActivities);
+            $assignment->setAttribute('filled_activities_count', $filledActivities);
+        }
+
+        return $assignments;
     }
 
     /**

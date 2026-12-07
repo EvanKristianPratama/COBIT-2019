@@ -158,6 +158,7 @@ class MasterEvidenceController extends Controller
     public function store(Request $request, AssessmentEvidenceService $evidenceService)
     {
         $user = $request->user();
+        abort_unless($user->can('assessments.input'), 403);
         $organizationOptions = $user->assignedOrganizations();
         $organizationIds = $organizationOptions->pluck('organization_id')->map(fn ($id): int => (int) $id)->all();
 
