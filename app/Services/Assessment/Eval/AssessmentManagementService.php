@@ -7,6 +7,7 @@ use App\Models\MstEvidence;
 use App\Models\MstObjective;
 use App\Models\TrsEvalDetail;
 use App\Models\TrsScoping;
+use App\Services\Assessment\Evidence\AssessmentEvidenceService;
 use App\Services\Assessment\Scope\AssessmentScopeService;
 use App\Services\Assessment\Scoring\MaturityScoreService;
 use App\Services\Assessment\Target\TargetCapabilityService;
@@ -20,7 +21,8 @@ class AssessmentManagementService
         private readonly AssessmentDataConverter $dataConverter,
         private readonly MaturityScoreService $maturityScores,
         private readonly TargetCapabilityService $targetCapabilities,
-        private readonly AssessmentScopeService $scopeService
+        private readonly AssessmentScopeService $scopeService,
+        private readonly ?AssessmentEvidenceService $evidenceService = null
     ) {
     }
 
@@ -76,17 +78,24 @@ class AssessmentManagementService
             });
         }
 
+        $evidenceService = $this->evidenceService ?? app(AssessmentEvidenceService::class);
+        $evidences = $evidenceService->getAvailableEvidencesForEvaluation($evaluation)
+            ->map(fn (MstEvidence $evidence): array => $evidenceService->formatEvidencePayload($evidence))
+            ->values();
+
         return [
             'objectives' => $objectivesQuery->get(),
             'allObjectives' => MstObjective::where('focus_area_id', $focusAreaId)->get(),
             'evalId' => $evaluation->eval_id,
             'evaluation' => $evaluation,
-            'evidences' => MstEvidence::where('eval_id', $evaluation->eval_id)->orderBy('created_at', 'desc')->get(),
+            'evidences' => $evidences,
             'targetCapabilityMap' => $this->targetCapabilities->fetchTargetCapabilities($evaluation),
             'allScopes' => $allScopes,
             'activeScope' => $activeScope,
             'scopeDetails' => $this->scopeService->buildScopeDetails($allScopes),
             'selectedDomains' => $selectedDomains,
+            'evidenceSuggestUrl' => route('assessment.evidence.suggest-gamo', $evaluation->encrypted_id),
+            'assessmentEvidenceStoreUrl' => route('assessment.evidence.store', $evaluation->encrypted_id),
         ];
     }
 

@@ -151,6 +151,14 @@
                                     <i class="fas fa-layer-group me-2"></i>SCOPE
                                 </button>
                             @endif
+                            @if ($canManageAssessment)
+                                <button type="button" class="d-flex align-items-center px-3 py-2 me-1 border-0 fw-semibold text-white"
+                                    id="openSuggestEvidenceModalBtn"
+                                    data-bs-toggle="modal" data-bs-target="#suggestEvidenceModal"
+                                    style="background-color: #0f2b5c; border-radius: 10px; font-size: 0.9rem;">
+                                    Tambah &amp; Saran GAMO
+                                </button>
+                            @endif
                             <button type="button" class="domain-tab active " data-domain="all">All</button>
                             <button type="button" class="domain-tab" data-domain="EDM">EDM</button>
                             <button type="button" class="domain-tab" data-domain="APO">APO</button>
@@ -175,17 +183,21 @@
 
                 @if ($isSelfAssessmentMode)
                     <div class="alert alert-primary mt-3 mb-0" role="status">
-                        <div class="fw-semibold mb-1">
-                            <i class="fas fa-user-check me-2"></i>Mode Self-Assessment Auditee
-                        </div>
-                        <div class="small">
-                            Anda mengisi Rating (N/P/L/F) dan Evidence hanya untuk GAMO yang ditugaskan oleh Assessor. Jawaban Anda menjadi masukan bagi Assessor dan tidak langsung mengubah nilai resmi:
-                            @foreach(($assignedGamoIds ?? []) as $assignedGamoId)
-                                <span class="badge bg-primary me-1">{{ $assignedGamoId }}</span>
-                            @endforeach
-                            @if($selfAssignment?->assessor_note)
-                                <div class="mt-2"><strong>Catatan Assessor:</strong> {{ $selfAssignment->assessor_note }}</div>
-                            @endif
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="fw-semibold mb-1">
+                                    <i class="fas fa-user-check me-2"></i>Mode Self-Assessment Auditee
+                                </div>
+                                <div class="small">
+                                    Anda mengisi Rating (N/P/L/F), Evidence, dan Notes hanya untuk GAMO yang ditugaskan oleh Assessor. Jawaban Anda menjadi masukan bagi Assessor dan tidak langsung mengubah nilai resmi:
+                                    @foreach(($assignedGamoIds ?? []) as $assignedGamoId)
+                                        <span class="badge bg-primary me-1">{{ $assignedGamoId }}</span>
+                                    @endforeach
+                                    @if($selfAssignment?->assessor_note)
+                                        <div class="mt-2"><strong>Catatan Assessor:</strong> {{ $selfAssignment->assessor_note }}</div>
+                                    @endif
+                                </div>
+                            </div>
                         </div>
                     </div>
                 @endif
@@ -197,36 +209,30 @@
                 @endunless
 
                 @if ($showAuditeeAnswers)
-                    <section class="auditee-board card border-0 shadow-sm mt-3" id="auditee-board" aria-labelledby="auditee-board-title">
+                    <section class="auditee-board card border shadow-sm mt-3" id="auditee-board" aria-labelledby="auditee-board-title">
                         <div class="card-body py-3">
                             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                <h2 class="h6 fw-bold text-primary mb-0" id="auditee-board-title">
-                                    <i class="fas fa-users me-2"></i>Jawaban Self-Assessment Auditee
-                                    <span class="badge bg-primary-subtle text-primary border ms-1">{{ count($auditeeBoard['auditees']) }} auditee</span>
+                                <h2 class="h6 fw-bold text-dark mb-0" id="auditee-board-title">
+                                    Jawaban Self-Assessment Auditee ({{ count($auditeeBoard['auditees']) }})
                                 </h2>
                                 <div class="d-flex gap-2 flex-wrap align-items-center">
                                     <div class="form-check form-switch m-0">
                                         <input class="form-check-input" type="checkbox" role="switch" id="toggle-auditee-column" checked>
                                         <label class="form-check-label small" for="toggle-auditee-column">Tampilkan kolom auditee</label>
                                     </div>
-                                    <a href="{{ route('assessment.self-assessment.review', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-primary">
-                                        <i class="fas fa-user-check me-1"></i>Review per Auditee
+                                    <a href="{{ route('assessment.self-assessment.review', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-secondary">
+                                        Review per Auditee
                                     </a>
                                     <a href="{{ route('assessment.assignments.index') }}" class="btn btn-sm btn-outline-secondary">
-                                        <i class="fas fa-user-plus me-1"></i>Kelola Penugasan
+                                        Kelola Penugasan
                                     </a>
-                                    <button type="button" class="btn btn-sm btn-light border" id="auditee-board-toggle"
-                                        data-bs-toggle="collapse" data-bs-target="#auditee-board-body"
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" id="auditee-board-toggle"
                                         aria-expanded="true" aria-controls="auditee-board-body">
-                                        <i class="fas fa-chevron-up me-1" aria-hidden="true"></i><span>Sembunyikan</span>
+                                        Sembunyikan
                                     </button>
                                 </div>
                             </div>
-                            <div class="collapse show" id="auditee-board-body">
-                            <p class="small text-muted mt-2 mb-2">
-                                Jawaban auditee bersifat saran. Lihat semua jawaban di kolom <strong>Jawaban Auditee</strong> pada tiap activity,
-                                klik <strong>Pakai</strong> untuk menyalin rating &amp; evidence ke form, lalu klik <strong>Save</strong>.
-                            </p>
+                            <div class="collapse show mt-3" id="auditee-board-body">
                             <div class="table-responsive" tabindex="0" role="region" aria-labelledby="auditee-board-title">
                                 <table class="table table-sm align-middle mb-0 auditee-board-table">
                                     <thead>
@@ -245,28 +251,23 @@
                                             @endphp
                                             <tr>
                                                 <td>
-                                                    <div class="d-flex align-items-center gap-2">
-                                                        <span class="auditee-avatar auditee-color-{{ $auditee['auditee_index'] % 6 }}" aria-hidden="true">{{ $auditee['initials'] }}</span>
-                                                        <div>
-                                                            <div class="fw-semibold">{{ $auditee['name'] }}</div>
-                                                            <div class="small text-muted">{{ $auditee['email'] }}</div>
-                                                        </div>
-                                                    </div>
+                                                    <div class="fw-semibold">{{ $auditee['name'] }}</div>
+                                                    <div class="small text-muted">{{ $auditee['email'] }}</div>
                                                 </td>
                                                 <td>
                                                     @foreach ($auditee['objective_ids'] as $auditeeGamo)
-                                                        <span class="badge bg-light text-primary border me-1 mb-1">{{ $auditeeGamo }}</span>
+                                                        <span class="badge bg-light text-dark border me-1 mb-1">{{ $auditeeGamo }}</span>
                                                     @endforeach
                                                 </td>
                                                 <td>
                                                     <div class="small mb-1">{{ $auditee['rated_count'] }} / {{ $auditeeTotal }} activity</div>
                                                     <div class="progress" style="height: 6px;" role="progressbar" aria-label="Progres rating {{ $auditee['name'] }}"
                                                         aria-valuenow="{{ $auditeePercent }}" aria-valuemin="0" aria-valuemax="100">
-                                                        <div class="progress-bar" style="width: {{ $auditeePercent }}%;"></div>
+                                                        <div class="progress-bar bg-secondary" style="width: {{ $auditeePercent }}%;"></div>
                                                     </div>
                                                 </td>
                                                 <td>
-                                                    <span class="badge {{ $auditee['status_badge_class'] }}">{{ $auditee['status_label'] }}</span>
+                                                    <span class="badge bg-light text-dark border">{{ $auditee['status_label'] }}</span>
                                                     @if ($auditee['submitted_at'])
                                                         <div class="small text-muted mt-1">Dikirim {{ $auditee['submitted_at'] }}</div>
                                                     @endif
@@ -929,8 +930,8 @@
                             <div class="objective-hero d-flex justify-content-between align-items-start">
                                 <div>
                                     <h5 class="objective-title mb-1">{{ $objective->objective_id }} -
-                                        {{ $objective->objective }}</h5>
-                                    <div class="objective-domain">{{ $fullDomainName }}</div>
+                                        <span data-translate>{{ $objective->objective }}</span></h5>
+                                    <div class="objective-domain" data-translate>{{ $fullDomainName }}</div>
                                 </div>
                                 <div class="objective-stats text-end">
                                     <div class="objective-stat">{{ $totalLevel2Activities }} activities</div>
@@ -947,7 +948,7 @@
                                     @if ($objective->objective_description)
                                         <div class="summary-column">
                                             <div class="summary-label">Description</div>
-                                            <p class="objective-description-text mb-0">
+                                            <p class="objective-description-text mb-0" data-translate>
                                                 {{ $objective->objective_description }}
                                             </p>
                                         </div>
@@ -955,7 +956,7 @@
                                     @if ($objective->objective_purpose)
                                         <div class="summary-column">
                                             <div class="summary-label">Purpose</div>
-                                            <p class="objective-purpose-text mb-0">
+                                            <p class="objective-purpose-text mb-0" data-translate>
                                                 {{ $objective->objective_purpose }}
                                             </p>
                                         </div>
@@ -999,7 +1000,7 @@
                                                             <span
                                                                 class="practice-summary-code">{{ $summaryRow['practice_id'] }}</span>
                                                             <span class="practice-summary-name">-
-                                                                {{ $summaryRow['practice_name'] }}</span>
+                                                                <span data-translate>{{ $summaryRow['practice_name'] }}</span></span>
                                                         </td>
                                                         @foreach ([2, 3, 4, 5] as $levelNumber)
                                                             <td class="text-center">
@@ -1089,14 +1090,25 @@
                                                     N (0.00)
                                                 </span>
                                                 <button type="button" class="btn btn-sm reference-toggle-btn"
-                                                    data-reference-toggle
+                                                    data-column-toggle="reference"
                                                     data-objective-id="{{ $objective->objective_id }}"
                                                     data-level="{{ $level }}"
                                                     aria-pressed="true"
                                                     title="Hide reference">
                                                     <i class="fas fa-eye"></i>
-                                                    <span class="reference-toggle-text">Hide Reference</span>
+                                                    <span class="column-toggle-text">Hide Reference</span>
                                                 </button>
+                                                @if ($showAuditeeAnswers)
+                                                    <button type="button" class="btn btn-sm reference-toggle-btn"
+                                                        data-column-toggle="auditee"
+                                                        data-objective-id="{{ $objective->objective_id }}"
+                                                        data-level="{{ $level }}"
+                                                        aria-pressed="true"
+                                                        title="Hide auditee">
+                                                        <i class="fas fa-eye"></i>
+                                                        <span class="column-toggle-text">Hide Auditee</span>
+                                                    </button>
+                                                @endif
                                                 <button class="btn btn-sm level-toggle-btn toggle-level-details"
                                                     type="button" data-objective-id="{{ $objective->objective_id }}"
                                                     data-level="{{ $level }}"
@@ -1119,17 +1131,26 @@
                                                     <thead>
                                                         <tr>
                                                             <th class="text-center" style="width: 55px;">No</th>
-                                                            <th style="width: 120px;">Practice</th>
-                                                            <th style="width: 200px;">Practice Name</th>
-                                                            <th style="width: 340px;">Activity</th>
-                                                            <th style="width: 160px; min-width: 120px;">Rating</th>
+                                                            <th style="width: 130px;">Practice</th>
+                                                            <th style="width: 220px;">Practice Name</th>
+                                                            <th style="width: 380px;">Activity</th>
+                                                            <th style="width: 165px; min-width: 130px;">Rating</th>
                                                             @if ($showAuditeeAnswers)
-                                                                <th class="auditee-answer-column" style="width: 260px; min-width: 240px;">Jawaban Auditee</th>
+                                                                <th class="auditee-answer-column p-0 align-bottom" style="width: 620px; min-width: 580px;">
+                                                                    <div class="text-center py-1" style="border-bottom: 1px solid #d5dcf3;">Jawaban Auditee</div>
+                                                                    <div class="auditee-subgrid auditee-subgrid-head">
+                                                                        <div>Auditee</div>
+                                                                        <div class="text-center">Rating</div>
+                                                                        <div>Evidence</div>
+                                                                        <div>Notes</div>
+                                                                        <div class="text-center">Aksi</div>
+                                                                    </div>
+                                                                </th>
                                                             @endif
                                                             <th class="reference-column-header"
-                                                                style="width: 260px; min-width: 220px;">Reference</th>
-                                                            <th style="width: 220px;">Evidence</th>
-                                                            <th class="{{ $isSelfAssessmentMode ? 'd-none' : '' }}" style="width: 300px; min-width: 300px;">Notes</th>
+                                                                style="width: 280px; min-width: 220px;">Reference</th>
+                                                            <th style="width: 260px;">Evidence</th>
+                                                            <th style="width: 340px; min-width: 300px;">Notes</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody>
@@ -1195,68 +1216,53 @@
                                                                     @if ($showAuditeeAnswers)
                                                                         @php
                                                                             $activityAnswers = $auditeeAnswers[$activity->activity_id] ?? [];
-                                                                            $answerCounts = array_count_values(array_filter(array_column($activityAnswers, 'level')));
                                                                         @endphp
-                                                                        <td class="auditee-answer-column auditee-answer-cell">
+                                                                        <td class="auditee-answer-column auditee-answer-cell p-0">
                                                                             @if ($activityAnswers === [])
-                                                                                <span class="text-muted small">
-                                                                                    {{ isset($auditeeGamoSet[strtoupper((string) $objective->objective_id)]) ? 'Belum ada jawaban' : 'GAMO tidak ditugaskan' }}
-                                                                                </span>
+                                                                                <div class="p-2 text-muted small">
+                                                                                    {{ isset($auditeeGamoSet[strtoupper((string) $objective->objective_id)]) ? 'Belum ada jawaban' : '-' }}
+                                                                                </div>
                                                                             @else
-                                                                                @if (count($answerCounts) > 0)
-                                                                                    <div class="auditee-consensus mb-1" aria-label="Sebaran rating auditee">
-                                                                                        @foreach ($auditeeRatingLabels as $ratingCode => $ratingLabel)
-                                                                                            @if (isset($answerCounts[$ratingCode]))
-                                                                                                <span class="auditee-rating-chip auditee-rating-{{ $ratingCode }}" title="{{ $answerCounts[$ratingCode] }} auditee memberi {{ $ratingLabel }}">
-                                                                                                    {{ $ratingCode }} &times; {{ $answerCounts[$ratingCode] }}
-                                                                                                </span>
+                                                                                <div class="auditee-answer-cell-wrap">
+                                                                                @foreach ($activityAnswers as $answer)
+                                                                                    <div class="auditee-answer auditee-subgrid">
+                                                                                        <div class="auditee-subcell">
+                                                                                            <div class="fw-semibold text-truncate" title="{{ $answer['user_name'] }}">{{ $answer['user_name'] }}</div>
+                                                                                            @unless ($answer['submitted'])
+                                                                                                <div class="text-muted" style="font-size: 0.7rem;">Draft</div>
+                                                                                            @endunless
+                                                                                            @if ($answer['adopted'])
+                                                                                                <div class="text-muted" style="font-size: 0.7rem;">Diadopsi</div>
                                                                                             @endif
-                                                                                        @endforeach
-                                                                                        @if (count($answerCounts) > 1)
-                                                                                            <span class="small text-warning-emphasis ms-1" title="Rating auditee berbeda-beda">
-                                                                                                <i class="fas fa-code-branch"></i> beda
-                                                                                            </span>
-                                                                                        @endif
-                                                                                    </div>
-                                                                                @endif
-                                                                                <ul class="auditee-answer-list list-unstyled mb-0">
-                                                                                    @foreach ($activityAnswers as $answer)
-                                                                                        <li class="auditee-answer">
-                                                                                            <div class="d-flex align-items-center gap-1">
-                                                                                                <span class="auditee-avatar auditee-avatar-sm auditee-color-{{ $answer['auditee_index'] % 6 }}" aria-hidden="true"></span>
-                                                                                                <span class="auditee-rating-chip auditee-rating-{{ $answer['level'] ?? 'none' }}"
-                                                                                                    title="{{ $auditeeRatingLabels[$answer['level']] ?? 'Belum dirating' }}">{{ $answer['level'] ?? '–' }}</span>
-                                                                                                <span class="auditee-answer-name text-truncate" title="{{ $answer['user_name'] }}">{{ $answer['user_name'] }}</span>
-                                                                                                @unless ($answer['submitted'])
-                                                                                                    <span class="badge bg-light text-muted border" title="Auditee belum mengirim ke Assessor">Draft</span>
-                                                                                                @endunless
-                                                                                                @if ($answer['adopted'])
-                                                                                                    <span class="badge bg-success-subtle text-success border" title="Sudah diadopsi ke nilai resmi">
-                                                                                                        <i class="fas fa-check"></i>
-                                                                                                    </span>
-                                                                                                @endif
-                                                                                                <button type="button" class="btn btn-link btn-sm p-0 ms-auto auditee-apply-btn"
-                                                                                                    data-activity-id="{{ $activity->activity_id }}"
-                                                                                                    data-rating="{{ $answer['level'] ?? '' }}"
-                                                                                                    data-user-name="{{ $answer['user_name'] }}"
-                                                                                                    data-evidence="{{ json_encode($answer['evidence']) }}"
-                                                                                                    title="Salin rating &amp; evidence {{ $answer['user_name'] }} ke form">
-                                                                                                    Pakai
-                                                                                                </button>
-                                                                                            </div>
+                                                                                        </div>
+                                                                                        <div class="auditee-subcell text-center fw-bold auditee-rating-cell {{ $answer['level_class'] ?? '' }}"
+                                                                                            title="{{ $auditeeRatingLabels[$answer['level']] ?? 'Belum dirating' }}">{{ $answer['level'] ?? '-' }}</div>
+                                                                                        <div class="auditee-subcell">
                                                                                             @if ($answer['evidence'] !== [])
-                                                                                                <details class="auditee-evidence">
-                                                                                                    <summary>{{ count($answer['evidence']) }} evidence</summary>
-                                                                                                    <ul class="mb-0 ps-3">
-                                                                                                        @foreach ($answer['evidence'] as $answerEvidence)
-                                                                                                            <li>{{ $answerEvidence }}</li>
-                                                                                                        @endforeach
-                                                                                                    </ul>
-                                                                                                </details>
+                                                                                                <ul class="mb-0 ps-3 auditee-subevidence-list">
+                                                                                                    @foreach ($answer['evidence'] as $answerEvidence)
+                                                                                                        <li>{{ $answerEvidence }}</li>
+                                                                                                    @endforeach
+                                                                                                </ul>
+                                                                                            @else
+                                                                                                <span class="text-muted">-</span>
                                                                                             @endif
-                                                                                        </li>
-                                                                                    @endforeach
-                                                                                </ul>
+                                                                                        </div>
+                                                                                        <div class="auditee-subcell" style="white-space: pre-wrap;">{{ ! empty($answer['notes']) ? $answer['notes'] : '-' }}</div>
+                                                                                        <div class="auditee-subcell text-center">
+                                                                                            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 auditee-apply-btn"
+                                                                                                data-activity-id="{{ $activity->activity_id }}"
+                                                                                                data-rating="{{ $answer['level'] ?? '' }}"
+                                                                                                data-user-name="{{ $answer['user_name'] }}"
+                                                                                                data-evidence="{{ json_encode($answer['evidence']) }}"
+                                                                                                data-notes="{{ $answer['notes'] ?? '' }}"
+                                                                                                title="Salin jawaban {{ $answer['user_name'] }} ke form">
+                                                                                                Pakai
+                                                                                            </button>
+                                                                                        </div>
+                                                                                    </div>
+                                                                                @endforeach
+                                                                                </div>
                                                                             @endif
                                                                         </td>
                                                                     @endif
@@ -1267,7 +1273,7 @@
                                                                                 <ul class="reference-list mb-0">
                                                                                     @foreach ($practiceReferences as $reference)
                                                                                         <li>
-                                                                                            <div class="reference-description">
+                                                                                            <div class="reference-description" data-translate>
                                                                                                 {{ $reference['description'] }}</div>
                                                                                             @if ($reference['to'] !== '')
                                                                                                 <div class="reference-target">
@@ -1321,7 +1327,7 @@
                                                                         </div>
                                                                     </td>
 
-                                                                    <td class="notes-cell {{ $isSelfAssessmentMode ? 'd-none' : '' }}">
+                                                                    <td class="notes-cell">
                                                                         <textarea class="form-control form-control-sm assessment-textarea note-input {{ $canManageAssessment ? '' : 'd-none' }}" id="note_{{ $activity->activity_id }}"
                                                                             @disabled(! $canManageAssessment) @readonly(! $canManageAssessment)
                                                                             name="note_{{ $activity->activity_id }}" data-field-type="note" data-activity-id="{{ $activity->activity_id }}"
@@ -1375,60 +1381,99 @@
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title">Pilih Evidence</h5>
+                    <div>
+                        <h5 class="modal-title mb-0">
+                            Pilih Evidence
+                            <span class="text-muted small fw-normal ms-2" id="evidence-modal-context-badge" style="display: none;"></span>
+                        </h5>
+                        <div class="small text-muted">Menampilkan evidence assessment ini &amp; daftar Evidence Company.</div>
+                    </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
-                    @if ($isSelfAssessmentMode)
-                        <div class="border rounded-3 p-3 mb-3 bg-light">
-                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                <span class="fw-semibold small text-primary">
-                                    <i class="fas fa-plus-circle me-1"></i>Belum ada dokumen di daftar? Tambahkan evidence baru di sini
-                                </span>
+                    <div class="border rounded-3 p-3 mb-3 bg-light">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <span class="fw-semibold small text-dark">
+                                Belum ada dokumen di daftar? Tambahkan evidence baru di sini
+                            </span>
+                            <div class="d-flex gap-2 flex-wrap">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="evidence-modal-open-suggest">
+                                    Saran Multi-GAMO
+                                </button>
                                 <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="collapse" data-bs-target="#selfAssessQuickEvidenceCollapse">
                                     Tambah Evidence Baru
                                 </button>
                             </div>
-                            <div class="collapse mt-3" id="selfAssessQuickEvidenceCollapse">
-                                <div class="row g-2 align-items-end">
-                                    <div class="col-md-4">
-                                        <label for="sa_new_evidence_title" class="form-label small mb-1">Judul Dokumen *</label>
-                                        <input type="text" id="sa_new_evidence_title" class="form-control form-control-sm" placeholder="Contoh: SOP Tata Kelola TI">
-                                    </div>
-                                    <div class="col-md-2">
-                                        <label for="sa_new_evidence_no" class="form-label small mb-1">No. Dokumen</label>
-                                        <input type="text" id="sa_new_evidence_no" class="form-control form-control-sm" placeholder="SOP-01">
-                                    </div>
-                                    <div class="col-md-2">
-                                        <label for="sa_new_evidence_grup" class="form-label small mb-1">Grup</label>
-                                        <select id="sa_new_evidence_grup" class="form-select form-select-sm">
-                                            <option value="">Pilih</option>
-                                            <option value="EDM">EDM</option>
-                                            <option value="APO">APO</option>
-                                            <option value="BAI">BAI</option>
-                                            <option value="DSS">DSS</option>
-                                            <option value="MEA">MEA</option>
-                                        </select>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <label for="sa_new_evidence_link" class="form-label small mb-1">Link Dokumen</label>
-                                        <input type="text" id="sa_new_evidence_link" class="form-control form-control-sm" placeholder="https://...">
-                                    </div>
-                                    <div class="col-md-1 d-grid">
-                                        <button type="button" id="sa_new_evidence_save_btn" class="btn btn-primary btn-sm">Simpan</button>
+                        </div>
+                        <div class="collapse mt-3" id="selfAssessQuickEvidenceCollapse">
+                            <div class="row g-2 align-items-end">
+                                <div class="col-md-4">
+                                    <label for="sa_new_evidence_title" class="form-label small mb-1">Judul Dokumen *</label>
+                                    <input type="text" id="sa_new_evidence_title" class="form-control form-control-sm" placeholder="Contoh: SOP Tata Kelola TI">
+                                </div>
+                                <div class="col-md-2">
+                                    <label for="sa_new_evidence_no" class="form-label small mb-1">No. Dokumen</label>
+                                    <input type="text" id="sa_new_evidence_no" class="form-control form-control-sm" placeholder="SOP-01">
+                                </div>
+                                <div class="col-md-2">
+                                    <label for="sa_new_evidence_grup" class="form-label small mb-1">Grup</label>
+                                    <select id="sa_new_evidence_grup" class="form-select form-select-sm">
+                                        <option value="">Pilih</option>
+                                        <option value="EDM">EDM</option>
+                                        <option value="APO">APO</option>
+                                        <option value="BAI">BAI</option>
+                                        <option value="DSS">DSS</option>
+                                        <option value="MEA">MEA</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label for="sa_new_evidence_link" class="form-label small mb-1">Link Dokumen</label>
+                                    <input type="text" id="sa_new_evidence_link" class="form-control form-control-sm" placeholder="https://...">
+                                </div>
+                                <div class="col-md-1 d-grid">
+                                    <button type="button" id="sa_new_evidence_save_btn" class="btn btn-primary btn-sm">Simpan</button>
+                                </div>
+                                <div class="col-md-7">
+                                    <input type="text" id="sa_new_evidence_summary" class="form-control form-control-sm" placeholder="Deskripsi singkat dokumen (opsional, membantu saran GAMO)...">
+                                </div>
+                                <div class="col-md-5 d-flex align-items-center">
+                                    <div class="form-check mb-0">
+                                        <input class="form-check-input" type="checkbox" id="sa_new_evidence_company_master" checked>
+                                        <label class="form-check-label small" for="sa_new_evidence_company_master">
+                                            Simpan juga ke Evidence Company (lintas assessment)
+                                        </label>
                                     </div>
                                 </div>
-                                <div id="sa_new_evidence_feedback" class="small mt-2" role="status" aria-live="polite"></div>
                             </div>
+                            <div id="sa_new_evidence_suggest_preview" class="small mt-2"></div>
+                            <div id="sa_new_evidence_feedback" class="small mt-2" role="status" aria-live="polite"></div>
                         </div>
-                    @endif
-                    <div class="table-responsive" style="max-height: 420px; overflow-y: auto;">
+                    </div>
+
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <div class="d-flex flex-wrap align-items-center gap-3">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" role="switch" id="evidence-modal-filter-gamo">
+                                <label class="form-check-label small fw-semibold" for="evidence-modal-filter-gamo">
+                                    Hanya yang relevan untuk <span id="evidence-modal-filter-gamo-code">GAMO ini</span>
+                                </label>
+                            </div>
+                            <select class="form-select form-select-sm" id="evidence-modal-source-filter" style="width: auto;">
+                                <option value="all">Semua Sumber</option>
+                                <option value="company">Evidence Company</option>
+                                <option value="assessment">Assessment Ini</option>
+                            </select>
+                        </div>
+                        <span class="small text-muted" id="evidence-modal-selected-count">0 evidence dicentang</span>
+                    </div>
+
+                    <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
                         <table class="table table-sm table-bordered table-hover mb-0" id="evidence-modal-table">
                             <thead>
                                 <tr>
                                     <th style="width: 60px;">Pilih</th>
                                     <th class="text-center" style="width: 50px;">No</th>
-                                    <th>Judul Dokumen</th>
+                                    <th style="min-width: 240px;">Judul Dokumen</th>
                                     <th>No. Dokumen</th>
                                     <th class="text-center">Grup</th>
                                     <th>Tipe</th>
@@ -1438,6 +1483,7 @@
                                     <th>Pengesahan</th>
                                     <th class="text-center">Klasifikasi</th>
                                     <th>Ringkasan</th>
+                                    <th class="text-center" style="width: 90px;">Saran GAMO</th>
                                 </tr>
                                 <tr class="table-light">
                                     <th></th>
@@ -1462,6 +1508,7 @@
                                             placeholder="Cari klasifikasi" data-filter-field="klasifikasi"></th>
                                     <th><input type="text" class="form-control form-control-sm"
                                             placeholder="Cari ringkasan" data-filter-field="summary"></th>
+                                    <th></th>
                                 </tr>
                             </thead>
                             <tbody id="evidence-modal-table-body"></tbody>
@@ -1484,6 +1531,147 @@
                         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Tutup</button>
                         <button type="button" class="btn btn-primary" id="evidence-modal-apply">Gunakan
                             Evidence</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Upload / Input Evidence & Suggest Multi-GAMO Modal -->
+    <div class="modal fade" id="suggestEvidenceModal" tabindex="-1" aria-labelledby="suggestEvidenceModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title mb-0" id="suggestEvidenceModalLabel">
+                            Input Evidence &amp; Saran GAMO
+                        </h5>
+                        <div class="small text-muted">Input satu evidence atau pilih dari daftar untuk melihat saran GAMO &amp; activity yang relevan.</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <ul class="nav nav-tabs mb-3" id="suggestEvidenceTabs" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active fw-semibold" id="suggest-tab-new-btn" data-bs-toggle="tab" data-bs-target="#suggest-tab-new" type="button" role="tab">
+                                Input Evidence Baru
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link fw-semibold" id="suggest-tab-existing-btn" data-bs-toggle="tab" data-bs-target="#suggest-tab-existing" type="button" role="tab">
+                                Pilih dari Daftar / Evidence Company
+                            </button>
+                        </li>
+                    </ul>
+
+                    <div class="tab-content mb-3">
+                        <div class="tab-pane fade show active" id="suggest-tab-new" role="tabpanel">
+                            <div class="card border bg-light">
+                                <div class="card-body">
+                                    <div class="row g-2">
+                                        <div class="col-md-5">
+                                            <label for="suggest_new_judul" class="form-label small fw-semibold mb-1">Judul Dokumen *</label>
+                                            <input type="text" id="suggest_new_judul" class="form-control form-control-sm" placeholder="Contoh: Risk Register TI / SOP Penanganan Insiden">
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label for="suggest_new_link" class="form-label small fw-semibold mb-1">Link Dokumen (URL)</label>
+                                            <input type="text" id="suggest_new_link" class="form-control form-control-sm" placeholder="https://drive.google.com/... atau SharePoint">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label for="suggest_new_no" class="form-label small fw-semibold mb-1">No. Dokumen</label>
+                                            <input type="text" id="suggest_new_no" class="form-control form-control-sm" placeholder="SOP-01 / SK-001">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label for="suggest_new_summary" class="form-label small fw-semibold mb-1">Deskripsi / Ringkasan</label>
+                                            <input type="text" id="suggest_new_summary" class="form-control form-control-sm" placeholder="Ringkasan singkat dokumen untuk meningkatkan akurasi saran GAMO">
+                                        </div>
+                                        <div class="col-6 col-md-2">
+                                            <label for="suggest_new_tipe" class="form-label small fw-semibold mb-1">Tipe</label>
+                                            <select id="suggest_new_tipe" class="form-select form-select-sm">
+                                                <option value="">Pilih...</option>
+                                                <option value="Design">Design</option>
+                                                <option value="Implementation">Implementation</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-6 col-md-2">
+                                            <label for="suggest_new_tahun" class="form-label small fw-semibold mb-1">Tahun Terbit</label>
+                                            <input type="number" id="suggest_new_tahun" class="form-control form-control-sm" min="1900" max="2099" placeholder="{{ date('Y') }}">
+                                        </div>
+                                        <div class="col-md-2 d-flex align-items-end">
+                                            <button type="button" class="btn btn-primary btn-sm w-100" id="suggestModalAnalyzeBtn">
+                                                Cari Saran GAMO
+                                            </button>
+                                        </div>
+                                        <div class="col-12 mt-2">
+                                            <div class="form-check mb-0">
+                                                <input class="form-check-input" type="checkbox" id="suggest_new_company_master" checked>
+                                                <label class="form-check-label small" for="suggest_new_company_master">
+                                                    Simpan ke <strong>Evidence Company</strong> agar otomatis muncul di seluruh assessment perusahaan ini
+                                                </label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="tab-pane fade" id="suggest-tab-existing" role="tabpanel">
+                            <div class="card border bg-light">
+                                <div class="card-body">
+                                    <div class="row g-2 align-items-center mb-2">
+                                        <div class="col-md-8">
+                                            <input type="search" id="suggestExistingSearch" class="form-control form-control-sm" placeholder="Cari evidence dari Evidence Company atau Assessment ini...">
+                                        </div>
+                                        <div class="col-md-4 text-md-end small text-muted" id="suggestSelectedExistingLabel">
+                                            Pilih salah satu dokumen di bawah untuk dianalisis
+                                        </div>
+                                    </div>
+                                    <div id="suggestExistingList" class="list-group" style="max-height: 185px; overflow-y: auto;"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="suggestModalFeedback" class="small mb-2" role="status" aria-live="polite"></div>
+                    <div id="suggestModalOutOfScopeHints" class="mb-2"></div>
+                    <div id="suggestModalResults" class="d-flex flex-column gap-3">
+                        <div class="text-center py-4 text-muted border rounded bg-light small">
+                            Masukkan judul atau link dokumen, atau pilih dokumen yang ada untuk melihat saran GAMO &amp; Activity.
+                        </div>
+                    </div>
+
+                    <div class="mt-3 border rounded p-3 bg-light" id="suggestManualScopeWrapper">
+                        <a class="small fw-semibold text-dark text-decoration-none d-flex justify-content-between align-items-center" data-bs-toggle="collapse" href="#suggestManualScopeCollapse" role="button" aria-expanded="false">
+                            <span>Tambah Manual dari GAMO Lain di Scope/Penugasan Ini</span>
+                            <span class="small text-muted">Pilih</span>
+                        </a>
+                        <div class="collapse mt-2" id="suggestManualScopeCollapse">
+                            <div class="row g-2 align-items-center mb-2">
+                                <div class="col-md-6">
+                                    <select id="suggestManualObjectiveSelect" class="form-select form-select-sm"></select>
+                                </div>
+                                <div class="col-md-6 text-md-end">
+                                    <button type="button" class="btn btn-sm btn-outline-primary" id="suggestManualAddGamoBtn">
+                                        Tampilkan Activity GAMO Ini
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="suggestManualObjectiveActivities"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <div>
+                        <span class="small fw-semibold text-muted" id="suggestApplyCountBadge">0 activity dipilih</span>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Tutup</button>
+                        <button type="button" class="btn btn-outline-primary" id="suggestApplyOnlyBtn">
+                            Terapkan ke Form
+                        </button>
+                        <button type="button" class="btn btn-primary" id="suggestApplyAndSaveBtn">
+                            Simpan &amp; Terapkan Sekarang
+                        </button>
                     </div>
                 </div>
             </div>
@@ -1540,6 +1728,9 @@
         window.ASSESSMENT_LOAD_URL = @json($assessmentLoadUrl ?? route('assessment.load', $evalId));
         window.SELF_ASSESSMENT_SUBMIT_URL = @json($selfAssessmentSubmitUrl ?? null);
         window.SELF_ASSESSMENT_EVIDENCE_STORE_URL = @json($selfAssessmentEvidenceStoreUrl ?? null);
+        window.ASSESSMENT_EVIDENCE_STORE_URL = @json($assessmentEvidenceStoreUrl ?? route('assessment.evidence.store', $evalId));
+        window.EVIDENCE_SUGGEST_URL = @json($evidenceSuggestUrl ?? route('assessment.evidence.suggest-gamo', $evalId));
+        window.ACTIVE_SCOPE_ID = @json($activeScope?->id);
         // Selected domains (GAMO) provided by server — used by the Scope tab
         window.SELECTED_DOMAINS = {!! json_encode($selectedDomains ?? []) !!};
         // Server-provided evidences
@@ -1699,6 +1890,7 @@
                 this.initializeEvidenceLibrary();
                 this.showLoading('Initializing assessment...', 0);
                 this.setupEvidenceModal();
+                this.setupSuggestEvidenceModal();
 
                 setTimeout(() => {
                     this.cacheDomainChartElements();
@@ -1715,6 +1907,7 @@
 
                     this.setupAssessmentToggles();
                     this.setupReferenceColumnToggles();
+                    this.setupColumnResizers();
                     this.updateLoadingProgress('Setting up activity rating...', 50);
 
                     this.setupActivityRating();
@@ -1763,6 +1956,11 @@
                 this.evidenceModalFilterInputs = this.evidenceModalEl ? Array.from(this.evidenceModalEl
                     .querySelectorAll('#evidence-modal-table thead input[data-filter-field]')) : [];
                 this.evidenceModalApplyBtn = document.getElementById('evidence-modal-apply');
+                this.evidenceModalFilterGamoToggle = document.getElementById('evidence-modal-filter-gamo');
+                this.evidenceModalSourceFilter = document.getElementById('evidence-modal-source-filter');
+                this.evidenceModalContextBadge = document.getElementById('evidence-modal-context-badge');
+                this.evidenceModalFilterGamoCode = document.getElementById('evidence-modal-filter-gamo-code');
+                this.evidenceModalSelectedCountEl = document.getElementById('evidence-modal-selected-count');
 
                 // Pagination Elements
                 this.evidenceModalPrevBtn = document.getElementById('evidence-modal-prev');
@@ -1785,9 +1983,37 @@
                     this.evidenceModalNextBtn.addEventListener('click', () => this.changeEvidenceModalPage(1));
                 }
 
+                this.evidenceModalFilterGamoToggle?.addEventListener('change', () => {
+                    this.evidenceModalPagination.currentPage = 1;
+                    this.renderEvidenceModalRows();
+                });
+
+                this.evidenceModalSourceFilter?.addEventListener('change', () => {
+                    this.evidenceModalPagination.currentPage = 1;
+                    this.renderEvidenceModalRows();
+                });
+
+                document.getElementById('evidence-modal-open-suggest')?.addEventListener('click', () => {
+                    const draftTitle = document.getElementById('sa_new_evidence_title')?.value.trim() || '';
+                    const draftNo = document.getElementById('sa_new_evidence_no')?.value.trim() || '';
+                    const draftLink = document.getElementById('sa_new_evidence_link')?.value.trim() || '';
+                    const draftSummary = document.getElementById('sa_new_evidence_summary')?.value.trim() || '';
+
+                    this.evidenceModalInstance?.hide();
+                    this.openSuggestEvidenceModal({
+                        mode: 'new',
+                        draft: {
+                            judul_dokumen: draftTitle,
+                            no_dokumen: draftNo,
+                            link: draftLink,
+                            summary: draftSummary
+                        }
+                    });
+                });
+
                 this.bindEvidenceModalFilters();
 
-                if (window.IS_SELF_ASSESSMENT_MODE && window.SELF_ASSESSMENT_EVIDENCE_STORE_URL) {
+                if (this.canManageAssessment) {
                     this.bindSelfAssessmentQuickEvidence();
                 }
             }
@@ -1798,9 +2024,75 @@
                 const noInput = document.getElementById('sa_new_evidence_no');
                 const grupSelect = document.getElementById('sa_new_evidence_grup');
                 const linkInput = document.getElementById('sa_new_evidence_link');
+                const summaryInput = document.getElementById('sa_new_evidence_summary');
+                const companyMasterCheckbox = document.getElementById('sa_new_evidence_company_master');
+                const suggestPreviewEl = document.getElementById('sa_new_evidence_suggest_preview');
                 const feedbackEl = document.getElementById('sa_new_evidence_feedback');
 
                 if (!saveBtn || !titleInput) return;
+
+                let quickSuggestTimer = null;
+                const runQuickPreviewSuggest = async () => {
+                    if (!suggestPreviewEl || !window.EVIDENCE_SUGGEST_URL) return;
+                    const judul = titleInput.value.trim();
+                    const summary = summaryInput?.value.trim() || '';
+                    const link = linkInput?.value.trim() || '';
+                    if (!judul && !summary && !link) {
+                        suggestPreviewEl.innerHTML = '';
+                        return;
+                    }
+                    try {
+                        const res = await fetch(window.EVIDENCE_SUGGEST_URL, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                            },
+                            body: JSON.stringify({
+                                mode: window.IS_SELF_ASSESSMENT_MODE ? 'self_assessment' : 'official',
+                                scope_id: window.ACTIVE_SCOPE_ID || null,
+                                judul_dokumen: judul,
+                                no_dokumen: noInput?.value.trim() || '',
+                                summary,
+                                link,
+                                grup: grupSelect?.value || ''
+                            })
+                        });
+                        const json = await res.json();
+                        const items = json?.data?.suggestions || [];
+                        if (!items.length) {
+                            suggestPreviewEl.innerHTML = '';
+                            return;
+                        }
+                        if (grupSelect && !grupSelect.value && items[0]?.domain) {
+                            grupSelect.value = items[0].domain;
+                        }
+                        suggestPreviewEl.innerHTML = `<span class="text-muted me-1">Saran GAMO:</span>` + items.slice(0, 4).map((s) =>
+                            `<span class="badge bg-light text-dark border me-1">${this.escapeHtml(s.objective_id)} (${s.score}%)</span>`
+                        ).join('') + ` <button type="button" class="btn btn-link btn-sm p-0 ms-2 text-decoration-none" id="sa_quick_apply_multi_link">Terapkan ke semua GAMO disarankan</button>`;
+
+                        document.getElementById('sa_quick_apply_multi_link')?.addEventListener('click', () => {
+                            this.evidenceModalInstance?.hide();
+                            this.openSuggestEvidenceModal({
+                                mode: 'new',
+                                draft: {
+                                    judul_dokumen: titleInput.value.trim(),
+                                    no_dokumen: noInput?.value.trim() || '',
+                                    link: linkInput?.value.trim() || '',
+                                    summary: summaryInput?.value.trim() || ''
+                                }
+                            });
+                        });
+                    } catch (_) {}
+                };
+
+                [titleInput, summaryInput, linkInput, noInput].forEach((el) => {
+                    el?.addEventListener('input', () => {
+                        clearTimeout(quickSuggestTimer);
+                        quickSuggestTimer = setTimeout(runQuickPreviewSuggest, 450);
+                    });
+                });
 
                 saveBtn.addEventListener('click', async () => {
                     const title = titleInput.value.trim();
@@ -1811,12 +2103,17 @@
                         return;
                     }
 
+                    const storeEndpoint = window.IS_SELF_ASSESSMENT_MODE
+                        ? window.SELF_ASSESSMENT_EVIDENCE_STORE_URL
+                        : window.ASSESSMENT_EVIDENCE_STORE_URL;
+                    if (!storeEndpoint) return;
+
                     saveBtn.disabled = true;
                     feedbackEl.className = 'small mt-2 text-muted';
                     feedbackEl.textContent = 'Menyimpan evidence...';
 
                     try {
-                        const response = await fetch(window.SELF_ASSESSMENT_EVIDENCE_STORE_URL, {
+                        const response = await fetch(storeEndpoint, {
                             method: 'POST',
                             headers: {
                                 'Content-Type': 'application/json',
@@ -1827,7 +2124,9 @@
                                 judul_dokumen: title,
                                 no_dokumen: noInput?.value.trim() || null,
                                 grup: grupSelect?.value || null,
-                                link: linkInput?.value.trim() || null
+                                link: linkInput?.value.trim() || null,
+                                summary: summaryInput?.value.trim() || null,
+                                save_as_company_master: Boolean(companyMasterCheckbox?.checked)
                             })
                         });
                         const result = await response.json();
@@ -1838,6 +2137,7 @@
                         }
 
                         this.evidenceModalData.unshift(result.data);
+                        this.evidenceYearMap = null;
                         this.addEvidenceToLibrary(result.data.judul_dokumen, { refresh: true });
                         if (this.currentSessionSelectedEvidence) {
                             this.currentSessionSelectedEvidence.add((result.data.judul_dokumen || '').trim());
@@ -1849,8 +2149,17 @@
                         if (noInput) noInput.value = '';
                         if (grupSelect) grupSelect.value = '';
                         if (linkInput) linkInput.value = '';
+                        if (summaryInput) summaryInput.value = '';
+                        if (suggestPreviewEl) suggestPreviewEl.innerHTML = '';
                         feedbackEl.className = 'small mt-2 text-success';
-                        feedbackEl.textContent = 'Evidence berhasil ditambahkan dan langsung dicentang.';
+                        feedbackEl.innerHTML = `Evidence berhasil ditambahkan dan langsung dicentang. <button type="button" class="btn btn-link btn-sm p-0 ms-1 fw-semibold" id="sa_post_save_suggest_btn">Suggest &amp; terapkan ke GAMO lain &rarr;</button>`;
+                        document.getElementById('sa_post_save_suggest_btn')?.addEventListener('click', () => {
+                            this.evidenceModalInstance?.hide();
+                            this.openSuggestEvidenceModal({
+                                mode: 'existing',
+                                evidence: result.data
+                            });
+                        });
                     } catch (err) {
                         feedbackEl.className = 'small mt-2 text-danger';
                         feedbackEl.textContent = 'Terjadi kesalahan jaringan saat menyimpan evidence.';
@@ -1875,21 +2184,51 @@
                 });
             }
 
+            doesEvidenceMatchObjective(item, objectiveId) {
+                if (!item || !objectiveId) return false;
+                const upperObj = String(objectiveId).toUpperCase();
+                const refGamos = Array.isArray(item.reference_gamos) ? item.reference_gamos.map((g) => String(g).toUpperCase()) : [];
+                if (refGamos.includes(upperObj)) return true;
+
+                const domain = upperObj.replace(/\d+$/, '');
+                const groups = String(item.grup || '').toUpperCase().split(',').map((g) => g.trim()).filter(Boolean);
+                if (groups.includes(domain)) return true;
+
+                const text = `${item.judul_dokumen || ''} ${item.summary || ''} ${item.no_dokumen || ''} ${item.link || ''}`.toUpperCase();
+                return text.includes(upperObj);
+            }
+
             getFilteredEvidenceModalList() {
                 if (!Array.isArray(this.evidenceModalData) || !this.evidenceModalData.length) {
                     return [];
                 }
+
+                let list = this.evidenceModalData;
+
+                const sourceFilter = this.evidenceModalSourceFilter?.value || 'all';
+                if (sourceFilter !== 'all') {
+                    list = list.filter((item) => (item.source_scope || (item.eval_id ? 'assessment' : 'company')) === sourceFilter);
+                }
+
+                if (this.evidenceModalFilterGamoToggle?.checked && this.currentEvidenceModalObjectiveId) {
+                    list = list.filter((item) => this.doesEvidenceMatchObjective(item, this.currentEvidenceModalObjectiveId));
+                }
+
                 const filters = Object.entries(this.evidenceModalFilters || {}).filter(([, value]) => value && value
                     .toString().trim());
-                if (!filters.length) {
-                    return this.evidenceModalData;
-                }
-                return this.evidenceModalData.filter((item) => {
-                    return filters.every(([field, value]) => {
-                        const hay = (item[field] ?? '').toString().toLowerCase();
-                        return hay.includes(value.toLowerCase());
+                if (filters.length) {
+                    list = list.filter((item) => {
+                        return filters.every(([field, value]) => {
+                            const hay = [
+                                item[field] ?? '',
+                                field === 'judul_dokumen' ? (item.reference_gamos || []).join(' ') : ''
+                            ].join(' ').toLowerCase();
+                            return hay.includes(value.toLowerCase());
+                        });
                     });
-                });
+                }
+
+                return list;
             }
 
             formatEvidenceLabel(item) {
@@ -1897,9 +2236,16 @@
                 return (item.judul_dokumen || '').trim() || '-';
             }
 
+            updateEvidenceModalSelectedCount() {
+                if (this.evidenceModalSelectedCountEl) {
+                    this.evidenceModalSelectedCountEl.textContent = `${this.currentSessionSelectedEvidence.size} evidence dicentang`;
+                }
+            }
+
             renderEvidenceModalRows() {
                 if (!this.evidenceModalTableBody) return;
                 this.evidenceModalTableBody.innerHTML = '';
+                this.updateEvidenceModalSelectedCount();
 
                 const list = this.getFilteredEvidenceModalList();
 
@@ -1930,7 +2276,7 @@
                 if (!list.length) {
                     const emptyRow = document.createElement('tr');
                     emptyRow.innerHTML =
-                        '<td colspan="12" class="text-center text-muted py-4">Belum ada evidence yang sesuai.</td>';
+                        '<td colspan="13" class="text-center text-muted py-4">Belum ada evidence yang sesuai.</td>';
                     this.evidenceModalTableBody.appendChild(emptyRow);
                     return;
                 }
@@ -1941,22 +2287,33 @@
                 const endIndex = startIndex + this.evidenceModalPagination.itemsPerPage;
                 const displayList = list.slice(startIndex, endIndex);
 
-
-
                 displayList.forEach((item, index) => {
                     const rawLabel = this.formatEvidenceLabel(item);
                     const safeLabel = this.escapeHtml(rawLabel);
                     const isChecked = this.currentSessionSelectedEvidence.has(rawLabel);
+                    const isCompanySource = (item.source_scope || (item.eval_id === null ? 'company' : 'assessment')) === 'company';
+                    const refGamos = Array.isArray(item.reference_gamos) ? item.reference_gamos : [];
+                    const matchesCurrentGamo = this.doesEvidenceMatchObjective(item, this.currentEvidenceModalObjectiveId);
                     const tr = document.createElement('tr');
-                    // Show global index instead of page index
                     const globalIndex = startIndex + index + 1;
+
+                    const metaParts = [isCompanySource ? 'Company' : 'Assessment'];
+                    if (matchesCurrentGamo && this.currentEvidenceModalObjectiveId) {
+                        metaParts.push(`Cocok ${this.currentEvidenceModalObjectiveId}`);
+                    }
+                    if (refGamos.length) {
+                        metaParts.push(`Ref: ${refGamos.slice(0, 3).join(', ')}`);
+                    }
 
                     tr.innerHTML = `
                 <td class="text-center align-middle">
                     <input type="checkbox" class="form-check-input" data-raw-label="${safeLabel}" id="evidence-modal-checkbox-${startIndex + index}" ${isChecked ? 'checked' : ''}>
                 </td>
                 <td class="text-center align-middle">${globalIndex}</td>
-                <td class="align-middle">${this.escapeHtml(item.judul_dokumen || '-')}</td>
+                <td class="align-middle">
+                    <div class="fw-semibold">${this.escapeHtml(item.judul_dokumen || '-')}</div>
+                    <div class="small text-muted">${this.escapeHtml(metaParts.join(' · '))}</div>
+                </td>
                 <td class="align-middle">${this.escapeHtml(item.no_dokumen || '-')}</td>
                 <td class="text-center align-middle">${this.escapeHtml(item.grup || '-')}</td>
                 <td class="align-middle">${this.escapeHtml(item.tipe || '-')}</td>
@@ -1966,6 +2323,11 @@
                 <td class="align-middle">${this.escapeHtml(item.pengesahan || '-')}</td>
                 <td class="text-center align-middle">${this.escapeHtml(item.klasifikasi || '-')}</td>
                 <td class="align-middle">${this.escapeHtml(item.summary || '-')}</td>
+                <td class="text-center align-middle">
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-modal-row-suggest title="Lihat saran GAMO untuk evidence ini">
+                        Saran
+                    </button>
+                </td>
             `;
 
                     const checkbox = tr.querySelector('.form-check-input');
@@ -1975,6 +2337,15 @@
                         } else {
                             this.currentSessionSelectedEvidence.delete(rawLabel);
                         }
+                        this.updateEvidenceModalSelectedCount();
+                    });
+
+                    tr.querySelector('[data-modal-row-suggest]')?.addEventListener('click', () => {
+                        this.evidenceModalInstance?.hide();
+                        this.openSuggestEvidenceModal({
+                            mode: 'existing',
+                            evidence: item
+                        });
                     });
 
                     this.evidenceModalTableBody.appendChild(tr);
@@ -1994,7 +2365,25 @@
                 }
 
                 this.currentEvidenceModalActivityId = activityId;
+                const triggerBtn = document.querySelector(`.evidence-modal-trigger[data-activity-id="${activityId}"]`);
+                const objectiveId = triggerBtn?.getAttribute('data-objective-id') || this.getActivityMeta(activityId)?.objectiveId || '';
+                const level = triggerBtn?.getAttribute('data-level') || '';
+                this.currentEvidenceModalObjectiveId = objectiveId;
+
+                if (this.evidenceModalContextBadge) {
+                    if (objectiveId) {
+                        this.evidenceModalContextBadge.textContent = level ? `${objectiveId} · Level ${level}` : objectiveId;
+                        this.evidenceModalContextBadge.style.display = 'inline-block';
+                    } else {
+                        this.evidenceModalContextBadge.style.display = 'none';
+                    }
+                }
+                if (this.evidenceModalFilterGamoCode) {
+                    this.evidenceModalFilterGamoCode.textContent = objectiveId || 'GAMO ini';
+                }
+
                 this.currentSessionSelectedEvidence = new Set(this.getExistingEvidenceValues(activityId));
+                this.evidenceModalPagination.currentPage = 1;
                 this.renderEvidenceModalRows();
                 this.evidenceModalInstance.show();
             }
@@ -2027,6 +2416,538 @@
                     return [];
                 }
                 return textarea.value.split('\n').map(v => v.trim()).filter(Boolean);
+            }
+
+            buildScopeActivityCatalog() {
+                const byObjective = new Map();
+                document.querySelectorAll('.evidence-input[data-activity-id]').forEach((textarea) => {
+                    const activityId = String(textarea.dataset.activityId || '');
+                    const objectiveId = String(textarea.dataset.objectiveId || '').toUpperCase();
+                    const level = parseInt(textarea.dataset.level || '0', 10);
+                    if (!activityId || !objectiveId) return;
+
+                    const row = textarea.closest('tr.activity-row');
+                    const practiceId = row?.querySelector('.practice-code-text')?.textContent.trim() || '';
+                    const description = row?.querySelector('.description-cell p')?.textContent.trim() || '';
+
+                    if (!byObjective.has(objectiveId)) {
+                        byObjective.set(objectiveId, []);
+                    }
+                    byObjective.get(objectiveId).push({
+                        activity_id: Number(activityId),
+                        practice_id: practiceId,
+                        capability_lvl: level,
+                        description
+                    });
+                });
+                return byObjective;
+            }
+
+            setupSuggestEvidenceModal() {
+                this.suggestModalEl = document.getElementById('suggestEvidenceModal');
+                if (!this.suggestModalEl || !window.bootstrap) return;
+
+                this.suggestModalInstance = bootstrap.Modal.getOrCreateInstance(this.suggestModalEl);
+                this.suggestSelectedActivities = new Set();
+                this.suggestActiveExistingEvidence = null;
+                this.suggestActiveMode = 'new';
+                this.suggestLastData = null;
+
+                const judulInput = document.getElementById('suggest_new_judul');
+                const noInput = document.getElementById('suggest_new_no');
+                const linkInput = document.getElementById('suggest_new_link');
+                const summaryInput = document.getElementById('suggest_new_summary');
+                const analyzeBtn = document.getElementById('suggestModalAnalyzeBtn');
+                const existingSearch = document.getElementById('suggestExistingSearch');
+                const manualSelect = document.getElementById('suggestManualObjectiveSelect');
+                const manualBtn = document.getElementById('suggestManualAddGamoBtn');
+
+                // Populate manual GAMO dropdown from rendered cards
+                if (manualSelect) {
+                    const options = Array.from(document.querySelectorAll('.objective-card')).map((card) => ({
+                        id: card.getAttribute('data-objective-id') || '',
+                        name: card.getAttribute('data-objective-name') || ''
+                    })).filter((o) => o.id);
+                    manualSelect.innerHTML = options.map((o) =>
+                        `<option value="${this.escapeHtml(o.id)}">${this.escapeHtml(o.id)} — ${this.escapeHtml(o.name)}</option>`
+                    ).join('');
+                }
+
+                let modalSuggestTimer = null;
+                [judulInput, summaryInput, linkInput, noInput].forEach((el) => {
+                    el?.addEventListener('input', () => {
+                        clearTimeout(modalSuggestTimer);
+                        modalSuggestTimer = setTimeout(() => {
+                            if (this.suggestActiveMode === 'new') {
+                                this.runModalSuggestGamo();
+                            }
+                        }, 450);
+                    });
+                });
+
+                analyzeBtn?.addEventListener('click', () => this.runModalSuggestGamo());
+
+                document.getElementById('suggest-tab-new-btn')?.addEventListener('shown.bs.tab', () => {
+                    this.suggestActiveMode = 'new';
+                    this.suggestActiveExistingEvidence = null;
+                });
+                document.getElementById('suggest-tab-existing-btn')?.addEventListener('shown.bs.tab', () => {
+                    this.suggestActiveMode = 'existing';
+                    this.renderSuggestExistingList(existingSearch?.value || '');
+                });
+
+                existingSearch?.addEventListener('input', () => {
+                    this.renderSuggestExistingList(existingSearch.value || '');
+                });
+
+                manualBtn?.addEventListener('click', () => {
+                    const objId = manualSelect?.value || '';
+                    if (objId) this.renderManualObjectiveActivities(objId);
+                });
+
+                document.getElementById('suggestApplyOnlyBtn')?.addEventListener('click', () => this.applySuggestModalSelection(false));
+                document.getElementById('suggestApplyAndSaveBtn')?.addEventListener('click', () => this.applySuggestModalSelection(true));
+
+                this.suggestModalEl.addEventListener('show.bs.modal', () => {
+                    this.renderSuggestExistingList(existingSearch?.value || '');
+                    this.updateSuggestApplyCount();
+                });
+            }
+
+            openSuggestEvidenceModal(options = {}) {
+                if (!this.suggestModalInstance) return;
+
+                this.suggestSelectedActivities.clear();
+                this.suggestLastData = null;
+                const feedback = document.getElementById('suggestModalFeedback');
+                if (feedback) feedback.innerHTML = '';
+
+                if (options.mode === 'existing' && options.evidence) {
+                    this.suggestActiveMode = 'existing';
+                    this.suggestActiveExistingEvidence = options.evidence;
+                    const existingTabBtn = document.getElementById('suggest-tab-existing-btn');
+                    if (existingTabBtn && window.bootstrap) {
+                        bootstrap.Tab.getOrCreateInstance(existingTabBtn).show();
+                    }
+                    const labelEl = document.getElementById('suggestSelectedExistingLabel');
+                    if (labelEl) labelEl.textContent = `Terpilih: ${options.evidence.judul_dokumen || '-'}`;
+                    this.suggestModalInstance.show();
+                    this.runModalSuggestGamo();
+                    return;
+                }
+
+                this.suggestActiveMode = 'new';
+                this.suggestActiveExistingEvidence = null;
+                const newTabBtn = document.getElementById('suggest-tab-new-btn');
+                if (newTabBtn && window.bootstrap) {
+                    bootstrap.Tab.getOrCreateInstance(newTabBtn).show();
+                }
+
+                if (options.draft) {
+                    document.getElementById('suggest_new_judul').value = options.draft.judul_dokumen || '';
+                    document.getElementById('suggest_new_no').value = options.draft.no_dokumen || '';
+                    document.getElementById('suggest_new_link').value = options.draft.link || '';
+                    document.getElementById('suggest_new_summary').value = options.draft.summary || '';
+                }
+
+                this.suggestModalInstance.show();
+                if (options.draft && (options.draft.judul_dokumen || options.draft.summary || options.draft.link)) {
+                    this.runModalSuggestGamo();
+                }
+            }
+
+            renderSuggestExistingList(searchTerm = '') {
+                const listEl = document.getElementById('suggestExistingList');
+                if (!listEl) return;
+
+                const needle = searchTerm.trim().toLowerCase();
+                const items = (this.evidenceModalData || []).filter((item) => {
+                    if (!needle) return true;
+                    const hay = `${item.judul_dokumen || ''} ${item.no_dokumen || ''} ${item.grup || ''} ${item.summary || ''}`.toLowerCase();
+                    return hay.includes(needle);
+                }).slice(0, 60);
+
+                if (!items.length) {
+                    listEl.innerHTML = '<div class="list-group-item text-muted small text-center py-3">Tidak ada evidence yang cocok.</div>';
+                    return;
+                }
+
+                listEl.innerHTML = items.map((item) => {
+                    const isActive = this.suggestActiveExistingEvidence && Number(this.suggestActiveExistingEvidence.id) === Number(item.id);
+                    const isCompany = (item.source_scope || (item.eval_id === null ? 'company' : 'assessment')) === 'company';
+                    return `<button type="button" class="list-group-item list-group-item-action py-2 ${isActive ? 'active' : ''}" data-suggest-existing-id="${item.id}">
+                        <div class="d-flex justify-content-between align-items-center gap-2">
+                            <span class="fw-semibold small text-truncate">${this.escapeHtml(item.judul_dokumen || '-')}</span>
+                            <span class="small ${isActive ? 'text-white-50' : 'text-muted'}">${isCompany ? 'Company' : 'Assessment'}</span>
+                        </div>
+                        ${item.no_dokumen || item.grup ? `<div class="small ${isActive ? 'text-white-50' : 'text-muted'}">${this.escapeHtml([item.no_dokumen, item.grup].filter(Boolean).join(' · '))}</div>` : ''}
+                    </button>`;
+                }).join('');
+
+                listEl.querySelectorAll('[data-suggest-existing-id]').forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        const chosen = (this.evidenceModalData || []).find((e) => Number(e.id) === Number(btn.dataset.suggestExistingId));
+                        if (!chosen) return;
+                        this.suggestActiveExistingEvidence = chosen;
+                        const labelEl = document.getElementById('suggestSelectedExistingLabel');
+                        if (labelEl) labelEl.textContent = `Terpilih: ${chosen.judul_dokumen || '-'}`;
+                        this.renderSuggestExistingList(searchTerm);
+                        this.runModalSuggestGamo();
+                    });
+                });
+            }
+
+            collectCurrentAttachedMap() {
+                const map = {};
+                this.elementCache.evidenceInputs.forEach((textarea, activityId) => {
+                    const vals = (textarea.value || '').split('\n').map((v) => v.trim()).filter(Boolean);
+                    if (vals.length) {
+                        map[activityId] = vals;
+                    }
+                });
+                return map;
+            }
+
+            async runModalSuggestGamo() {
+                if (!window.EVIDENCE_SUGGEST_URL) return;
+                const resultsEl = document.getElementById('suggestModalResults');
+                const hintsEl = document.getElementById('suggestModalOutOfScopeHints');
+                const feedbackEl = document.getElementById('suggestModalFeedback');
+                if (!resultsEl) return;
+
+                let payload = {
+                    mode: window.IS_SELF_ASSESSMENT_MODE ? 'self_assessment' : 'official',
+                    scope_id: window.ACTIVE_SCOPE_ID || null,
+                    attached_map: this.collectCurrentAttachedMap()
+                };
+
+                if (this.suggestActiveMode === 'existing') {
+                    if (!this.suggestActiveExistingEvidence) return;
+                    payload.evidence_id = this.suggestActiveExistingEvidence.id;
+                } else {
+                    const judul = document.getElementById('suggest_new_judul')?.value.trim() || '';
+                    const noDok = document.getElementById('suggest_new_no')?.value.trim() || '';
+                    const link = document.getElementById('suggest_new_link')?.value.trim() || '';
+                    const summary = document.getElementById('suggest_new_summary')?.value.trim() || '';
+                    const tipe = document.getElementById('suggest_new_tipe')?.value || '';
+
+                    if (!judul && !summary && !link) {
+                        resultsEl.innerHTML = '<div class="text-center py-4 text-muted border rounded bg-light small">Masukkan judul, deskripsi, atau link dokumen terlebih dahulu.</div>';
+                        return;
+                    }
+                    payload = { ...payload, judul_dokumen: judul, no_dokumen: noDok, link, summary, tipe };
+                }
+
+                resultsEl.innerHTML = '<div class="text-center py-4 text-muted border rounded bg-light"><span class="spinner-border spinner-border-sm me-2"></span>Menganalisis GAMO &amp; activity yang relevan...</div>';
+                if (hintsEl) hintsEl.innerHTML = '';
+                if (feedbackEl) feedbackEl.innerHTML = '';
+
+                try {
+                    const response = await fetch(window.EVIDENCE_SUGGEST_URL, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                        },
+                        body: JSON.stringify(payload)
+                    });
+                    const result = await response.json();
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || 'Gagal menganalisis saran GAMO.');
+                    }
+
+                    this.suggestLastData = result.data;
+                    this.suggestSelectedActivities.clear();
+
+                    const outHints = result.data?.out_of_scope_hints || [];
+                    if (hintsEl && outHints.length) {
+                        hintsEl.innerHTML = `<div class="border rounded bg-light py-2 px-3 small text-muted mb-0">
+                            <strong>GAMO lain yang cocok (di luar scope/penugasan):</strong> ${outHints.map((h) => `${this.escapeHtml(h.objective_id)} (${h.score}%)`).join(', ')}.
+                        </div>`;
+                    }
+
+                    const suggestions = result.data?.suggestions || [];
+                    if (!suggestions.length) {
+                        resultsEl.innerHTML = '<div class="alert alert-warning mb-0 small">Belum ditemukan GAMO yang spesifik di dalam scope/penugasan ini dari kata kunci tersebut. Anda tetap dapat menambahkan kata kunci lebih detail atau memilih GAMO manual di bawah.</div>';
+                        this.updateSuggestApplyCount();
+                        return;
+                    }
+
+                    resultsEl.innerHTML = suggestions.map((gamo, idx) => {
+                        const activities = Array.isArray(gamo.matched_activities) ? gamo.matched_activities : [];
+                        const reasons = Array.isArray(gamo.reasons) ? gamo.reasons.join(' · ') : '';
+                        const refs = Array.isArray(gamo.matched_references) ? gamo.matched_references : [];
+
+                        // Pre-select recommended activities for the strongest GAMO(s)
+                        if (idx < 2 && gamo.score >= 55) {
+                            activities.forEach((act) => {
+                                if (act.recommended && !act.already_attached) {
+                                    this.suggestSelectedActivities.add(String(act.activity_id));
+                                }
+                            });
+                        }
+
+                        const activitiesHtml = activities.length
+                            ? activities.map((act) => {
+                                const actKey = String(act.activity_id);
+                                const isChecked = this.suggestSelectedActivities.has(actKey);
+                                return `<label class="list-group-item d-flex align-items-start gap-2 py-2" style="cursor:pointer;">
+                                    <input class="form-check-input mt-1 flex-shrink-0" type="checkbox" data-suggest-activity-cb="${actKey}" data-gamo="${this.escapeHtml(gamo.objective_id)}" ${isChecked ? 'checked' : ''}>
+                                    <div class="flex-grow-1 small">
+                                        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                            <span class="fw-semibold text-dark">${this.escapeHtml(act.practice_id)}</span>
+                                            <span class="badge bg-light text-dark border">Level ${act.capability_lvl}</span>
+                                            ${act.recommended ? '<span class="badge bg-light text-dark border">Direkomendasikan</span>' : ''}
+                                            ${act.already_attached ? '<span class="badge bg-light text-muted border">Sudah Terpasang</span>' : ''}
+                                        </div>
+                                        <div class="text-dark">${this.escapeHtml(act.description)}</div>
+                                    </div>
+                                </label>`;
+                            }).join('')
+                            : '<div class="p-3 small text-muted">Tidak ada activity pada GAMO ini di tampilan saat ini.</div>';
+
+                        return `<div class="card border shadow-sm">
+                            <div class="card-header bg-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <div>
+                                    <span class="badge bg-light text-dark border me-1">${this.escapeHtml(gamo.objective_id)} · ${gamo.score}%</span>
+                                    <strong class="text-dark">${this.escapeHtml(gamo.objective_name)}</strong>
+                                    ${reasons ? `<div class="small text-muted mt-1">${this.escapeHtml(reasons)}</div>` : ''}
+                                    ${refs.length ? `<div class="small text-muted mt-1">Ref cocok: ${refs.map((r) => this.escapeHtml(r.nama_dokumen)).join(', ')}</div>` : ''}
+                                </div>
+                                <div class="d-flex gap-1 flex-shrink-0">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" data-suggest-select-gamo="${this.escapeHtml(gamo.objective_id)}">Pilih Semua</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" data-suggest-clear-gamo="${this.escapeHtml(gamo.objective_id)}">Kosongkan</button>
+                                </div>
+                            </div>
+                            <div class="list-group list-group-flush" style="max-height: 220px; overflow-y: auto;">
+                                ${activitiesHtml}
+                            </div>
+                        </div>`;
+                    }).join('');
+
+                    this.bindSuggestActivityCheckboxes(resultsEl);
+                    this.updateSuggestApplyCount();
+                } catch (err) {
+                    resultsEl.innerHTML = `<div class="alert alert-danger mb-0 small">${this.escapeHtml(err.message)}</div>`;
+                }
+            }
+
+            renderManualObjectiveActivities(objectiveId) {
+                const container = document.getElementById('suggestManualObjectiveActivities');
+                if (!container) return;
+
+                const catalog = this.buildScopeActivityCatalog();
+                const items = catalog.get(String(objectiveId).toUpperCase()) || [];
+                if (!items.length) {
+                    container.innerHTML = '<div class="small text-muted">Tidak ada activity ditemukan untuk GAMO ini.</div>';
+                    return;
+                }
+
+                container.innerHTML = `<div class="list-group" style="max-height: 200px; overflow-y: auto;">
+                    ${items.map((act) => {
+                        const actKey = String(act.activity_id);
+                        const checked = this.suggestSelectedActivities.has(actKey) ? 'checked' : '';
+                        return `<label class="list-group-item d-flex align-items-start gap-2 py-2" style="cursor:pointer;">
+                            <input class="form-check-input mt-1 flex-shrink-0" type="checkbox" data-suggest-activity-cb="${actKey}" data-gamo="${this.escapeHtml(objectiveId)}" ${checked}>
+                            <div class="small">
+                                <span class="fw-semibold text-dark">${this.escapeHtml(act.practice_id)}</span>
+                                <span class="badge bg-light text-dark border ms-1">Level ${act.capability_lvl}</span>
+                                <div class="text-dark mt-1">${this.escapeHtml(act.description)}</div>
+                            </div>
+                        </label>`;
+                    }).join('')}
+                </div>`;
+                this.bindSuggestActivityCheckboxes(container);
+            }
+
+            bindSuggestActivityCheckboxes(scopeEl) {
+                scopeEl.querySelectorAll('[data-suggest-activity-cb]').forEach((cb) => {
+                    cb.addEventListener('change', () => {
+                        const id = cb.dataset.suggestActivityCb;
+                        if (cb.checked) this.suggestSelectedActivities.add(id);
+                        else this.suggestSelectedActivities.delete(id);
+                        // Sync identical checkboxes if same activity shown in manual panel
+                        document.querySelectorAll(`[data-suggest-activity-cb="${id}"]`).forEach((other) => {
+                            other.checked = cb.checked;
+                        });
+                        this.updateSuggestApplyCount();
+                    });
+                });
+
+                scopeEl.querySelectorAll('[data-suggest-select-gamo]').forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        const gamo = btn.dataset.suggestSelectGamo;
+                        scopeEl.querySelectorAll(`[data-suggest-activity-cb][data-gamo="${gamo}"]`).forEach((cb) => {
+                            cb.checked = true;
+                            this.suggestSelectedActivities.add(cb.dataset.suggestActivityCb);
+                        });
+                        this.updateSuggestApplyCount();
+                    });
+                });
+
+                scopeEl.querySelectorAll('[data-suggest-clear-gamo]').forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        const gamo = btn.dataset.suggestClearGamo;
+                        scopeEl.querySelectorAll(`[data-suggest-activity-cb][data-gamo="${gamo}"]`).forEach((cb) => {
+                            cb.checked = false;
+                            this.suggestSelectedActivities.delete(cb.dataset.suggestActivityCb);
+                        });
+                        this.updateSuggestApplyCount();
+                    });
+                });
+            }
+
+            updateSuggestApplyCount() {
+                const badge = document.getElementById('suggestApplyCountBadge');
+                if (badge) {
+                    badge.textContent = `${this.suggestSelectedActivities.size} activity dipilih`;
+                }
+            }
+
+            async applySuggestModalSelection(saveImmediately = false) {
+                const feedbackEl = document.getElementById('suggestModalFeedback');
+                const selectedActivityIds = Array.from(this.suggestSelectedActivities);
+
+                if (!selectedActivityIds.length) {
+                    if (feedbackEl) {
+                        feedbackEl.className = 'small mb-2 text-danger';
+                        feedbackEl.textContent = 'Pilih minimal 1 activity pada GAMO yang disarankan atau dari panel GAMO manual.';
+                    }
+                    return;
+                }
+
+                const applyBtn = saveImmediately
+                    ? document.getElementById('suggestApplyAndSaveBtn')
+                    : document.getElementById('suggestApplyOnlyBtn');
+                const originalHtml = applyBtn?.innerHTML || '';
+                if (applyBtn) {
+                    applyBtn.disabled = true;
+                    applyBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memproses...';
+                }
+
+                try {
+                    let evidenceTitle = '';
+
+                    if (this.suggestActiveMode === 'existing') {
+                        if (!this.suggestActiveExistingEvidence) {
+                            throw new Error('Pilih evidence dari daftar terlebih dahulu.');
+                        }
+                        evidenceTitle = (this.suggestActiveExistingEvidence.judul_dokumen || '').trim();
+                    } else {
+                        const judul = document.getElementById('suggest_new_judul')?.value.trim() || '';
+                        if (!judul) {
+                            throw new Error('Judul dokumen wajib diisi.');
+                        }
+
+                        const storeEndpoint = window.IS_SELF_ASSESSMENT_MODE
+                            ? window.SELF_ASSESSMENT_EVIDENCE_STORE_URL
+                            : window.ASSESSMENT_EVIDENCE_STORE_URL;
+                        if (!storeEndpoint) {
+                            throw new Error('Endpoint penyimpanan evidence tidak tersedia.');
+                        }
+
+                        const checkedGamos = new Set();
+                        document.querySelectorAll('[data-suggest-activity-cb]:checked').forEach((cb) => {
+                            if (cb.dataset.gamo) checkedGamos.add(cb.dataset.gamo);
+                        });
+                        const suggestedGroups = Array.from(checkedGamos)
+                            .map((g) => g.replace(/\d+$/, ''))
+                            .filter((v, i, a) => v && a.indexOf(v) === i)
+                            .join(', ');
+
+                        const refIds = [];
+                        (this.suggestLastData?.suggestions || []).forEach((gamo) => {
+                            if (checkedGamos.has(gamo.objective_id) && Array.isArray(gamo.matched_references) && gamo.matched_references.length) {
+                                refIds.push(Number(gamo.matched_references[0].id));
+                            }
+                        });
+
+                        const storeRes = await fetch(storeEndpoint, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                            },
+                            body: JSON.stringify({
+                                judul_dokumen: judul,
+                                no_dokumen: document.getElementById('suggest_new_no')?.value.trim() || null,
+                                link: document.getElementById('suggest_new_link')?.value.trim() || null,
+                                summary: document.getElementById('suggest_new_summary')?.value.trim() || null,
+                                tipe: document.getElementById('suggest_new_tipe')?.value || null,
+                                tahun_terbit: document.getElementById('suggest_new_tahun')?.value || null,
+                                grup: suggestedGroups || null,
+                                save_as_company_master: Boolean(document.getElementById('suggest_new_company_master')?.checked),
+                                ...(refIds.length ? { reference_ids: Array.from(new Set(refIds)) } : {})
+                            })
+                        });
+                        const storeJson = await storeRes.json();
+                        if (!storeRes.ok || !storeJson.success || !storeJson.data) {
+                            throw new Error(storeJson.message || 'Gagal menyimpan evidence baru.');
+                        }
+
+                        this.evidenceModalData.unshift(storeJson.data);
+                        this.evidenceYearMap = null;
+                        this.addEvidenceToLibrary(storeJson.data.judul_dokumen, { refresh: true });
+                        evidenceTitle = (storeJson.data.judul_dokumen || '').trim();
+                    }
+
+                    if (!evidenceTitle) {
+                        throw new Error('Judul evidence kosong.');
+                    }
+
+                    const touchedGamos = new Set();
+                    selectedActivityIds.forEach((activityId) => {
+                        const textarea = this.elementCache.evidenceInputs.get(String(activityId))
+                            || document.getElementById(`evidence_${activityId}`);
+                        if (!textarea) return;
+
+                        const existing = this.getExistingEvidenceValues(String(activityId));
+                        const existsLower = new Set(existing.map((v) => v.toLowerCase()));
+                        if (!existsLower.has(evidenceTitle.toLowerCase())) {
+                            existing.push(evidenceTitle);
+                        }
+                        textarea.value = existing.join('\n');
+                        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                        this.updateEvidenceDisplay(String(activityId), textarea.value);
+
+                        if (textarea.dataset.objectiveId) {
+                            touchedGamos.add(textarea.dataset.objectiveId);
+                        }
+                    });
+
+                    // Clear draft inputs if newly created
+                    if (this.suggestActiveMode === 'new') {
+                        ['suggest_new_judul', 'suggest_new_no', 'suggest_new_link', 'suggest_new_summary'].forEach((id) => {
+                            const el = document.getElementById(id);
+                            if (el) el.value = '';
+                        });
+                    }
+
+                    this.suggestModalInstance?.hide();
+
+                    if (saveImmediately) {
+                        await this.saveAssessment(false);
+                    } else {
+                        const gamoList = Array.from(touchedGamos).join(', ');
+                        const saveLabel = window.IS_SELF_ASSESSMENT_MODE ? 'Simpan Draft' : 'Save';
+                        this.showNotification(
+                            `Evidence <strong>${this.escapeHtml(evidenceTitle)}</strong> diterapkan ke <strong>${selectedActivityIds.length}</strong> activity (${this.escapeHtml(gamoList)}). Klik <strong>${saveLabel}</strong> untuk menyimpan permanen.`,
+                            'success'
+                        );
+                    }
+                } catch (err) {
+                    if (feedbackEl) {
+                        feedbackEl.className = 'small mb-2 text-danger';
+                        feedbackEl.textContent = err.message;
+                    }
+                } finally {
+                    if (applyBtn) {
+                        applyBtn.disabled = false;
+                        applyBtn.innerHTML = originalHtml;
+                    }
+                }
             }
 
             initializeDefaultStates() {
@@ -2419,36 +3340,153 @@
                 });
             }
 
+            syncColumnToggleButton(button, columnKey, isHidden) {
+                const labelText = columnKey === 'auditee' ? 'Auditee' : 'Reference';
+                const icon = button.querySelector('i');
+                const label = button.querySelector('.column-toggle-text, .reference-toggle-text');
+                if (icon) {
+                    icon.classList.toggle('fa-eye', !isHidden);
+                    icon.classList.toggle('fa-eye-slash', isHidden);
+                }
+                button.setAttribute('aria-pressed', isHidden ? 'false' : 'true');
+                button.setAttribute('title', `${isHidden ? 'Show' : 'Hide'} ${labelText.toLowerCase()}`);
+                if (label) {
+                    label.textContent = `${isHidden ? 'Show' : 'Hide'} ${labelText}`;
+                }
+            }
+
             setupReferenceColumnToggles() {
-                const toggleButtons = document.querySelectorAll('[data-reference-toggle]');
-                toggleButtons.forEach((button) => {
+                document.querySelectorAll('[data-column-toggle], [data-reference-toggle]').forEach((button) => {
                     button.addEventListener('click', () => {
+                        const columnKey = button.getAttribute('data-column-toggle') || 'reference';
+                        const hiddenClass = columnKey === 'auditee' ? 'auditee-hidden' : 'reference-hidden';
                         const objectiveId = button.getAttribute('data-objective-id');
                         const level = button.getAttribute('data-level');
-                        const assessmentSection = objectiveId && level ?
-                            document.getElementById(`assessment-${objectiveId}-${level}`) :
-                            button.closest('.capability-level-section')?.querySelector('.assessment-section');
+                        const assessmentSection = objectiveId && level
+                            ? document.getElementById(`assessment-${objectiveId}-${level}`)
+                            : button.closest('.capability-level-section')?.querySelector('.assessment-section');
                         const table = assessmentSection ? assessmentSection.querySelector('.assessment-table') : null;
                         if (!table) {
                             return;
                         }
 
-                        const isHidden = table.classList.toggle('reference-hidden');
-                        const icon = button.querySelector('i');
-                        const label = button.querySelector('.reference-toggle-text');
-
-                        if (icon) {
-                            icon.classList.toggle('fa-eye', !isHidden);
-                            icon.classList.toggle('fa-eye-slash', isHidden);
-                        }
-
-                        button.setAttribute('aria-pressed', isHidden ? 'false' : 'true');
-                        button.setAttribute('title', isHidden ? 'Show reference' : 'Hide reference');
-
-                        if (label) {
-                            label.textContent = isHidden ? 'Show Reference' : 'Hide Reference';
-                        }
+                        const isHidden = table.classList.toggle(hiddenClass);
+                        this.syncColumnToggleButton(button, columnKey, isHidden);
+                        this.syncResizedTableWidth(table);
                     });
+                });
+            }
+
+            syncResizedTableWidth(table) {
+                if (!table || table.style.tableLayout !== 'fixed') {
+                    return;
+                }
+                const visibleThs = Array.from(table.querySelectorAll('thead th')).filter((th) => th.offsetParent !== null);
+                const totalWidth = visibleThs.reduce((sum, th) => sum + th.getBoundingClientRect().width, 0);
+                if (totalWidth > 0) {
+                    table.style.width = `${Math.round(totalWidth)}px`;
+                    table.style.minWidth = `${Math.round(totalWidth)}px`;
+                }
+            }
+
+            bindColumnDragHandle(handle, onStart, onMove) {
+                handle.addEventListener('pointerdown', (event) => {
+                    if (event.button !== 0) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+
+                    const startX = event.clientX;
+                    const state = onStart();
+                    document.body.classList.add('is-col-resizing');
+
+                    const handleMove = (moveEvent) => {
+                        onMove(moveEvent.clientX - startX, state);
+                    };
+                    const handleUp = () => {
+                        document.body.classList.remove('is-col-resizing');
+                        window.removeEventListener('pointermove', handleMove);
+                        window.removeEventListener('pointerup', handleUp);
+                    };
+
+                    window.addEventListener('pointermove', handleMove);
+                    window.addEventListener('pointerup', handleUp);
+                });
+            }
+
+            setupColumnResizers() {
+                const lockTableWidths = (table, headerCells) => {
+                    const visibleThs = headerCells.filter((cell) => cell.offsetParent !== null);
+                    const widths = visibleThs.map((cell) => cell.getBoundingClientRect().width);
+                    visibleThs.forEach((cell, idx) => {
+                        cell.style.width = `${widths[idx]}px`;
+                        cell.style.minWidth = `${widths[idx]}px`;
+                    });
+                    const totalW = widths.reduce((sum, w) => sum + w, 0);
+                    table.style.tableLayout = 'fixed';
+                    table.style.width = `${totalW}px`;
+                    table.style.minWidth = `${totalW}px`;
+                    return totalW;
+                };
+
+                document.querySelectorAll('.assessment-table').forEach((table) => {
+                    const headerCells = Array.from(table.querySelectorAll('thead th'));
+
+                    headerCells.forEach((th) => {
+                        const handle = document.createElement('span');
+                        handle.className = 'col-resize-handle';
+                        handle.setAttribute('aria-hidden', 'true');
+                        th.appendChild(handle);
+
+                        this.bindColumnDragHandle(
+                            handle,
+                            () => ({
+                                startTableW: lockTableWidths(table, headerCells),
+                                startThW: th.getBoundingClientRect().width
+                            }),
+                            (deltaX, state) => {
+                                const nextW = Math.max(55, Math.round(state.startThW + deltaX));
+                                const nextTableW = Math.round(state.startTableW + (nextW - state.startThW));
+                                th.style.width = `${nextW}px`;
+                                th.style.minWidth = `${nextW}px`;
+                                table.style.width = `${nextTableW}px`;
+                                table.style.minWidth = `${nextTableW}px`;
+                            }
+                        );
+                    });
+
+                    const auditeeTh = table.querySelector('th.auditee-answer-column');
+                    const subHeaderCells = Array.from(table.querySelectorAll('.auditee-subgrid-head > div'));
+                    if (auditeeTh && subHeaderCells.length > 0) {
+                        subHeaderCells.forEach((subCell, idx) => {
+                            const subHandle = document.createElement('span');
+                            subHandle.className = 'col-resize-handle col-resize-handle-sub';
+                            subHandle.setAttribute('aria-hidden', 'true');
+                            subCell.appendChild(subHandle);
+
+                            this.bindColumnDragHandle(
+                                subHandle,
+                                () => ({
+                                    startTableW: lockTableWidths(table, headerCells),
+                                    subWidths: subHeaderCells.map((el) => el.getBoundingClientRect().width),
+                                    startThW: auditeeTh.getBoundingClientRect().width
+                                }),
+                                (deltaX, state) => {
+                                    const updatedSub = [...state.subWidths];
+                                    const startSubW = updatedSub[idx];
+                                    const nextSubW = Math.max(48, Math.round(startSubW + deltaX));
+                                    updatedSub[idx] = nextSubW;
+                                    const nextThW = Math.max(240, Math.round(state.startThW + (nextSubW - startSubW)));
+                                    const nextTableW = Math.round(state.startTableW + (nextThW - state.startThW));
+
+                                    table.style.setProperty('--auditee-cols', updatedSub.map((w) => `${w}px`).join(' '));
+                                    auditeeTh.style.width = `${nextThW}px`;
+                                    auditeeTh.style.minWidth = `${nextThW}px`;
+                                    table.style.width = `${nextTableW}px`;
+                                    table.style.minWidth = `${nextTableW}px`;
+                                }
+                            );
+                        });
+                    }
                 });
             }
 
@@ -3207,34 +4245,35 @@
             }
 
             setupAuditeeAnswers() {
-                // Remember whether the Assessor folded the auditee summary panel.
                 const boardBody = document.getElementById('auditee-board-body');
                 const boardToggle = document.getElementById('auditee-board-toggle');
-                if (boardBody && boardToggle && window.bootstrap) {
+                if (boardBody && boardToggle) {
                     const storageKey = 'assessment.auditeeBoardCollapsed';
                     const syncToggle = (expanded) => {
+                        boardBody.classList.toggle('show', expanded);
                         boardToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-                        boardToggle.querySelector('i').className = `fas ${expanded ? 'fa-chevron-up' : 'fa-chevron-down'} me-1`;
-                        boardToggle.querySelector('span').textContent = expanded ? 'Sembunyikan' : 'Tampilkan';
+                        boardToggle.textContent = expanded ? 'Sembunyikan' : 'Tampilkan';
                     };
-                    boardBody.addEventListener('shown.bs.collapse', () => {
-                        localStorage.setItem(storageKey, '0');
-                        syncToggle(true);
+                    syncToggle(localStorage.getItem(storageKey) !== '1');
+                    boardToggle.addEventListener('click', (event) => {
+                        event.preventDefault();
+                        const nextExpanded = !boardBody.classList.contains('show');
+                        localStorage.setItem(storageKey, nextExpanded ? '0' : '1');
+                        syncToggle(nextExpanded);
                     });
-                    boardBody.addEventListener('hidden.bs.collapse', () => {
-                        localStorage.setItem(storageKey, '1');
-                        syncToggle(false);
-                    });
-                    if (localStorage.getItem(storageKey) === '1') {
-                        boardBody.classList.remove('show');
-                        syncToggle(false);
-                    }
                 }
 
                 const toggle = document.getElementById('toggle-auditee-column');
                 if (toggle) {
                     toggle.addEventListener('change', () => {
-                        document.body.classList.toggle('hide-auditee-answers', !toggle.checked);
+                        const hideAll = !toggle.checked;
+                        document.querySelectorAll('.assessment-table').forEach((table) => {
+                            table.classList.toggle('auditee-hidden', hideAll);
+                            this.syncResizedTableWidth(table);
+                        });
+                        document.querySelectorAll('[data-column-toggle="auditee"]').forEach((btn) => {
+                            this.syncColumnToggleButton(btn, 'auditee', hideAll);
+                        });
                     });
                 }
 
@@ -3279,6 +4318,19 @@
                     textarea.value = merged.join('\n');
                     textarea.dispatchEvent(new Event('input', { bubbles: true }));
                     this.updateEvidenceDisplay(activityId, textarea.value);
+                }
+
+                const incomingNote = (button.dataset.notes || '').trim();
+                const noteTextarea = this.elementCache.noteInputs.get(activityId)
+                    || document.getElementById(`note_${activityId}`);
+                if (noteTextarea && incomingNote) {
+                    const currentNote = noteTextarea.value.trim();
+                    if (!currentNote) {
+                        noteTextarea.value = incomingNote;
+                    } else if (!currentNote.includes(incomingNote)) {
+                        noteTextarea.value = `${noteTextarea.value.trimEnd()}\n${incomingNote}`;
+                    }
+                    noteTextarea.dispatchEvent(new Event('input', { bubbles: true }));
                 }
 
                 button.closest('.auditee-answer')?.classList.add('is-applied');
@@ -5879,28 +6931,32 @@
         }
 
         .activity-rating-select.rating-full,
-        .activity-rating-display.rating-full {
+        .activity-rating-display.rating-full,
+        .auditee-rating-cell.rating-full {
             background-color: #198754;
             border-color: #198754;
             color: #fff;
         }
 
         .activity-rating-select.rating-high,
-        .activity-rating-display.rating-high {
+        .activity-rating-display.rating-high,
+        .auditee-rating-cell.rating-high {
             background-color: #0dcaf0;
             border-color: #0dcaf0;
             color: #042c55;
         }
 
         .activity-rating-select.rating-medium,
-        .activity-rating-display.rating-medium {
+        .activity-rating-display.rating-medium,
+        .auditee-rating-cell.rating-medium {
             background-color: #ffe69c;
             border-color: #ffe69c;
             color: #5c4705;
         }
 
         .activity-rating-select.rating-low,
-        .activity-rating-display.rating-low {
+        .activity-rating-display.rating-low,
+        .auditee-rating-cell.rating-low {
             background-color: #f8d7da;
             border-color: #f8d7da;
             color: #842029;
@@ -5912,95 +6968,95 @@
         }
 
         /* Self-assessment answers from auditees (Assessor view) */
-        body.hide-auditee-answers .auditee-answer-column {
+        body.hide-auditee-answers .auditee-answer-column,
+        .assessment-table.auditee-hidden .auditee-answer-column {
             display: none;
         }
 
+        .assessment-table thead th,
+        .auditee-subgrid-head > div {
+            position: relative;
+        }
+
+        .col-resize-handle {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 6px;
+            height: 100%;
+            cursor: col-resize;
+            user-select: none;
+            touch-action: none;
+            z-index: 3;
+        }
+
+        .col-resize-handle:hover,
+        body.is-col-resizing .col-resize-handle {
+            background-color: rgba(15, 43, 92, 0.18);
+        }
+
+        body.is-col-resizing {
+            cursor: col-resize !important;
+            user-select: none !important;
+        }
+
+        .assessment-table tbody tr.activity-row {
+            height: 1px;
+        }
+
         .auditee-answer-cell {
-            background: #f8fbff;
+            background: #fff;
             font-size: 0.8rem;
+            height: inherit;
         }
 
-        .auditee-answer-list .auditee-answer {
-            padding: 0.25rem 0.35rem;
-            border-radius: 0.4rem;
+        .auditee-answer-cell-wrap {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
         }
 
-        .auditee-answer-list .auditee-answer + .auditee-answer {
-            border-top: 1px dashed #dbe4f0;
+        .auditee-answer-cell-wrap > .auditee-answer:last-child {
+            flex: 1 1 auto;
+        }
+
+        .auditee-subgrid {
+            display: grid;
+            grid-template-columns: var(--auditee-cols, 115px 72px minmax(165px, 1fr) minmax(165px, 1fr) 68px);
+            align-items: stretch;
+        }
+
+        .auditee-subgrid > div {
+            padding: 0.4rem 0.5rem;
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+
+        .auditee-subgrid > div + div {
+            border-left: 1px solid #d9d9d9;
+        }
+
+        .auditee-subgrid-head > div {
+            font-size: 0.7rem;
+            padding: 0.3rem 0.5rem;
+        }
+
+        .auditee-subgrid-head > div + div {
+            border-left-color: #d5dcf3;
+        }
+
+        .auditee-answer-cell .auditee-answer + .auditee-answer {
+            border-top: 1px solid #d9d9d9;
         }
 
         .auditee-answer.is-applied {
-            background: #e8f5ee;
+            background: #f8f9fa;
         }
 
-        .auditee-answer-name {
-            max-width: 110px;
-            color: #1f2d3d;
+        .auditee-subevidence-list li {
+            color: #212529;
+            margin-bottom: 0.1rem;
         }
-
-        .auditee-rating-chip {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 1.6rem;
-            padding: 0.05rem 0.4rem;
-            border-radius: 999px;
-            font-weight: 700;
-            font-size: 0.72rem;
-            line-height: 1.3;
-            border: 1px solid transparent;
-        }
-
-        .auditee-rating-F { background: #198754; color: #fff; }
-        .auditee-rating-L { background: #0dcaf0; color: #042c55; }
-        .auditee-rating-P { background: #ffe69c; color: #5c4705; }
-        .auditee-rating-N { background: #f8d7da; color: #842029; }
-        .auditee-rating-none { background: #fff; color: #6c757d; border-color: #ced4da; }
-
-        .auditee-consensus {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 0.25rem;
-        }
-
-        .auditee-evidence summary {
-            cursor: pointer;
-            color: #0f6ad9;
-            font-size: 0.75rem;
-            margin-left: 1.1rem;
-        }
-
-        .auditee-evidence ul {
-            margin-left: 1.1rem;
-            color: #495057;
-        }
-
-        .auditee-avatar {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 2rem;
-            height: 2rem;
-            border-radius: 50%;
-            color: #fff;
-            font-weight: 700;
-            font-size: 0.75rem;
-            flex-shrink: 0;
-        }
-
-        .auditee-avatar-sm {
-            width: 0.6rem;
-            height: 0.6rem;
-        }
-
-        .auditee-color-0 { background: #0f6ad9; }
-        .auditee-color-1 { background: #8e44ad; }
-        .auditee-color-2 { background: #d35400; }
-        .auditee-color-3 { background: #16a085; }
-        .auditee-color-4 { background: #c0392b; }
-        .auditee-color-5 { background: #2c3e50; }
 
         .evidence-input-wrapper {
             display: flex;

@@ -621,6 +621,11 @@
                     || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsSelfAssess)
                 );
                 $canAccessAssessmentDetails = ! $approvalPending && ($authUser->isAdmin() || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsView));
+                $canAccessMasterEvidence = ! $approvalPending && (
+                    $authUser->isAdmin()
+                    || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsView)
+                    || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsSelfAssess)
+                );
                 $canManageAssessmentAssignments = ! $approvalPending && ($authUser->isAdmin() || $authUser->can(\App\Support\Authorization\PermissionCatalog::AssessmentsInput));
                 $canAccessSpreadsheet = ! $approvalPending && ($authUser->isAdmin() || $authUser->can(\App\Support\Authorization\PermissionCatalog::SpreadsheetUse));
             @endphp
@@ -681,7 +686,7 @@
                                         </a>
                                     </li>
                                 @endif
-                                @if($canAccessAssessmentDetails)
+                                @if($canAccessMasterEvidence)
                                     <li class="breadcrumb-item">
                                         <a
                                             href="{{ $disableBreadcrumbClick ? '#' : route('master-evidence.index') }}"
@@ -811,7 +816,7 @@
                                 </a>
                             </li>
                         @endif
-                        @if($canAccessAssessmentDetails)
+                        @if($canAccessMasterEvidence)
                             <li class="nav-item">
                                 <a class="nav-link {{ Route::is('master-evidence.*') ? 'active' : '' }}" href="{{ route('master-evidence.index') }}">
                                     <i class="fas fa-folder-open me-2"></i> Master Evidence
@@ -1017,6 +1022,12 @@
                         });
                     })
                     .then(function() {
+                        const currentUrl = new URL(window.location.href);
+                        if (currentUrl.pathname === '/master-evidence' && currentUrl.searchParams.has('organization_id')) {
+                            currentUrl.searchParams.delete('organization_id');
+                            window.location.href = currentUrl.toString();
+                            return;
+                        }
                         window.location.reload();
                     })
                     .catch(function(error) {

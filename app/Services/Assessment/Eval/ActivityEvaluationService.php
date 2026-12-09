@@ -118,7 +118,21 @@ class ActivityEvaluationService
 
     public function loadEvidenceMap(MstEval $evaluation): Collection
     {
-        return MstEvidence::where('eval_id', $evaluation->eval_id)
+        $organizationId = $evaluation->organization_id
+            ?: \App\Models\User::where('id', $evaluation->user_id)->value('organization_id');
+
+        return MstEvidence::query()
+            ->where(function ($query) use ($evaluation, $organizationId): void {
+                $query->where('eval_id', $evaluation->eval_id);
+                if ($organizationId) {
+                    $query->orWhere(function ($companyQuery) use ($organizationId): void {
+                        $companyQuery->whereNull('eval_id')
+                            ->where('organization_id', (int) $organizationId);
+                    });
+                }
+            })
+            // Put company-level rows first so assessment-specific rows override on duplicate title.
+            ->orderByRaw('CASE WHEN eval_id IS NULL THEN 0 ELSE 1 END')
             ->get()
             ->mapWithKeys(fn ($item) => [strtolower(trim($item->judul_dokumen)) => $item->id]);
     }

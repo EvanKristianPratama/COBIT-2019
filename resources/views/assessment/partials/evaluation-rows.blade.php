@@ -97,56 +97,60 @@
             </td>
         @endif
 
-        <td class="text-center align-middle">
-            @if($scopeIndex === 0 && $selfAssignment)
-                {{-- Auditee task card: status, assigned GAMO, progress, and the entry button stay together. --}}
-                <div class="self-task">
-                    <div class="self-task__head">
-                        <span class="self-task__label"><i class="fas fa-user-edit me-1"></i>Tugas Anda</span>
-                        <span class="badge {{ $selfFinished ? 'bg-success' : $selfAssignment->statusBadgeClass() }}">
+        @if($scopeIndex === 0 && ($showSelfTaskColumn ?? false))
+            <td data-column="self_task" class="align-middle" rowspan="{{ $rowspan }}" style="min-width: 145px;">
+                @if($selfAssignment)
+                    <div class="d-flex flex-wrap align-items-center justify-content-center gap-1">
+                        @forelse($selfAssignment->assigned_objective_ids ?? [] as $objectiveId)
+                            <span class="badge bg-light text-dark border">{{ $objectiveId }}</span>
+                        @empty
+                            <span class="small text-muted">-</span>
+                        @endforelse
+                        <span class="badge bg-light text-dark border">
                             {{ $selfFinished ? 'Finish' : $selfAssignment->statusLabel() }}
                         </span>
                     </div>
-                    <div class="self-task__gamos">
-                        @forelse($selfAssignment->assigned_objective_ids ?? [] as $objectiveId)
-                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ $objectiveId }}</span>
-                        @empty
-                            <span class="small text-muted">Belum ada GAMO</span>
-                        @endforelse
-                    </div>
-                    <div class="self-task__progress" title="{{ $selfFilled }} dari {{ $selfTotal }} activity terisi">
-                        <div class="self-task__progress-text">
-                            <span>Progres</span>
-                            <span>{{ $selfFilled }}/{{ $selfTotal }} activity</span>
-                        </div>
-                        <div class="progress" role="progressbar" aria-valuenow="{{ $selfPercent }}" aria-valuemin="0" aria-valuemax="100">
-                            <div class="progress-bar {{ $selfPercent >= 100 ? 'bg-success' : '' }}" style="width: {{ $selfPercent }}%"></div>
-                        </div>
-                    </div>
                     @if(filled($selfAssignment->assessor_note))
-                        <div class="self-task__note" title="{{ $selfAssignment->assessor_note }}">
-                            <i class="fas fa-comment-dots me-1"></i>{{ \Illuminate\Support\Str::limit($selfAssignment->assessor_note, 60) }}
+                        <div class="small text-muted text-center mt-1" title="{{ $selfAssignment->assessor_note }}">
+                            {{ \Illuminate\Support\Str::limit($selfAssignment->assessor_note, 50) }}
                         </div>
                     @endif
-                    <a href="{{ $selfAssessmentUrl }}" class="btn btn-sm w-100 {{ $selfFinished ? 'btn-outline-primary' : 'btn-primary' }}" title="Isi rating N/P/L/F dan evidence untuk GAMO yang ditugaskan">
-                        <i class="fas {{ $selfFinished ? 'fa-eye' : 'fa-pen' }} me-1"></i> {{ $selfFinished ? 'Lihat Jawaban' : 'Isi Self Assessment' }}
-                    </a>
-                </div>
-            @endif
+                @else
+                    <div class="text-center text-muted small">-</div>
+                @endif
+            </td>
+            <td data-column="self_progress" class="align-middle" rowspan="{{ $rowspan }}" style="min-width: 115px;">
+                @if($selfAssignment)
+                    <div class="small text-muted text-center mb-1">{{ $selfFilled }}/{{ $selfTotal }} activity</div>
+                    <div class="progress mx-auto" style="height: 5px; max-width: 110px;" role="progressbar" aria-valuenow="{{ $selfPercent }}" aria-valuemin="0" aria-valuemax="100">
+                        <div class="progress-bar bg-secondary" style="width: {{ $selfPercent }}%"></div>
+                    </div>
+                @else
+                    <div class="text-center text-muted small">-</div>
+                @endif
+            </td>
+        @endif
+
+        <td class="text-center align-middle">
             <div class="assessment-row-actions">
+                @if($scopeIndex === 0 && $selfAssignment)
+                    <a href="{{ $selfAssessmentUrl }}" class="btn btn-sm assessment-action-primary {{ $selfFinished ? 'btn-outline-secondary' : 'btn-primary' }}" title="Isi rating N/P/L/F, evidence dan notes GAMO yang ditugaskan">
+                        {{ $selfFinished ? 'Lihat Jawaban' : 'Isi Self Assessment' }}
+                    </a>
+                @endif
                 @if(! $useSelfAssessmentLink)
                     @can('assessments.view')
                         <a href="{{ $detailUrl }}" class="btn btn-sm btn-outline-primary" title="Buka scope">
-                            <i class="fas fa-eye me-1"></i> Detail
+                            Detail
                         </a>
                     @endcan
                 @endif
-                <a href="{{ route('assessment.result', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-success" title="Spiderweb & nilai GAMO">
-                    <i class="fas fa-spider me-1"></i> Hasil
+                <a href="{{ route('assessment.result', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-secondary" title="Spiderweb &amp; nilai GAMO">
+                    Hasil
                 </a>
                 @can('assessments.view')
                     <a href="{{ route('assessment.report', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-secondary" title="Report assessment">
-                        <i class="fas fa-file-alt me-1"></i> Report
+                        Report
                     </a>
                 @endcan
                 @if($scopeIndex === 0)

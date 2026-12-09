@@ -2,20 +2,19 @@
 
 @section('content')
 <div class="container py-4">
-    <div class="card border-0 shadow-sm mb-4" style="background: linear-gradient(135deg, #081a3d, #0f2b5c); color: #fff; border-radius: 20px;">
+    <div class="card border-0 shadow-sm mb-4" style="background: linear-gradient(135deg, #081a3d, #0f2b5c); color: #fff;">
         <div class="card-body p-4 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
             <div>
-                <div class="text-uppercase small fw-bold" style="letter-spacing: 0.08em; opacity: 0.78;">Review Self-Assessment</div>
-                <h1 class="h3 fw-bold mb-1">Eval #{{ $evaluation->eval_id }} · {{ $evaluation->organization?->organization_name ?? '-' }} ({{ $evaluation->tahun ?? '-' }})</h1>
-                <p class="mb-0 small" style="opacity: 0.85;">Tinjau rating &amp; evidence yang diisi Auditee, lalu adopsi activity yang disetujui ke nilai assessment. Catatan Assessor tidak ditimpa.</p>
+                <h1 class="h4 fw-bold mb-1">Review Self-Assessment</h1>
+                <div class="small text-white-50">Eval #{{ $evaluation->eval_id }} · {{ $evaluation->organization?->organization_name ?? '-' }} ({{ $evaluation->tahun ?? '-' }})</div>
             </div>
             <div class="d-flex gap-2 flex-wrap">
-                @include('assessment.partials.translate-toggle', ['buttonClass' => 'btn btn-outline-light btn-sm rounded-pill px-3'])
-                <a href="{{ route('assessment.show', $evaluation->encrypted_id) }}" class="btn btn-outline-light btn-sm rounded-pill px-3">
-                    <i class="fas fa-eye me-1"></i>Buka Detail Resmi
+                @include('assessment.partials.translate-toggle', ['buttonClass' => 'btn btn-outline-light btn-sm px-3'])
+                <a href="{{ route('assessment.show', $evaluation->encrypted_id) }}" class="btn btn-outline-light btn-sm px-3">
+                    Buka Detail Resmi
                 </a>
-                <a href="{{ route('assessment.assignments.index') }}" class="btn btn-light btn-sm rounded-pill px-3 fw-semibold">
-                    <i class="fas fa-arrow-left me-1"></i>Kembali ke Directory
+                <a href="{{ route('assessment.assignments.index') }}" class="btn btn-light btn-sm px-3 fw-semibold">
+                    Kembali ke Directory
                 </a>
             </div>
         </div>
@@ -54,9 +53,9 @@
                             $isSelected = $selectedAssignment && $selectedAssignment->id === $assignmentItem->id;
                         @endphp
                         <a href="{{ route('assessment.self-assessment.review', ['evalId' => $evaluation->encrypted_id, 'assignment_id' => $assignmentItem->id]) }}"
-                           class="btn btn-sm rounded-pill px-3 {{ $isSelected ? 'btn-primary' : 'btn-outline-secondary' }}">
+                           class="btn btn-sm px-3 {{ $isSelected ? 'btn-primary' : 'btn-outline-secondary' }}">
                             {{ $assignmentItem->user?->name ?? 'User' }}
-                            <span class="badge {{ $isSelected ? 'bg-light text-primary' : $assignmentItem->statusBadgeClass() }} ms-1">
+                            <span class="badge bg-light text-dark border ms-1">
                                 {{ $assignmentItem->statusLabel() }}
                             </span>
                         </a>
@@ -66,14 +65,14 @@
         </div>
 
         @if($selectedAssignment)
-            <div class="card border-0 shadow-sm mb-4">
+            <div class="card border shadow-sm mb-4">
                 <div class="card-body d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
                     <div>
                         <h5 class="fw-bold mb-1">{{ $selectedAssignment->user?->name ?? '-' }} ({{ $selectedAssignment->user?->email ?? '-' }})</h5>
                         <div class="d-flex flex-wrap gap-1 align-items-center">
                             <span class="small text-muted me-1">GAMO Ditugaskan:</span>
                             @foreach($selectedAssignment->objectiveIds() as $gamoId)
-                                <span class="badge bg-primary-subtle text-primary border">{{ $gamoId }}</span>
+                                <span class="badge bg-light text-dark border">{{ $gamoId }}</span>
                             @endforeach
                         </div>
                         @if($selectedAssignment->assessor_note)
@@ -81,7 +80,7 @@
                         @endif
                     </div>
                     <div class="text-md-end">
-                        <span class="badge {{ $selectedAssignment->statusBadgeClass() }} rounded-pill px-3 py-2">
+                        <span class="badge bg-light text-dark border px-3 py-2">
                             Status: {{ $selectedAssignment->statusLabel() }}
                         </span>
                         @if($selectedAssignment->submitted_at)
@@ -103,20 +102,17 @@
                     <input type="hidden" name="assignment_id" value="{{ $selectedAssignment->id }}">
 
                     <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                        <div>
-                            <h5 class="mb-0 fw-bold text-primary">{{ $group['objective_id'] }} — {{ $group['objective_name'] }}</h5>
-                            <span class="small text-muted">{{ $group['filled_count'] }} dari {{ $group['rows']->count() }} activity memiliki isian Self-Assessment</span>
-                        </div>
+                        <h5 class="mb-0 fw-bold text-dark">{{ $group['objective_id'] }} — {{ $group['objective_name'] }}</h5>
                         @if($evaluation->status !== 'finished' && $group['filled_count'] > 0)
-                            <button type="submit" class="btn btn-success btn-sm rounded-pill px-3">
-                                <i class="fas fa-check me-1"></i>Adopsi Activity Terpilih
+                            <button type="submit" class="btn btn-primary btn-sm px-3">
+                                Adopsi Activity Terpilih
                             </button>
                         @endif
                     </div>
 
                     <div class="table-responsive" tabindex="0" role="region" aria-label="Perbandingan {{ $group['objective_id'] }}">
                         <table class="table table-bordered table-sm align-middle mb-0">
-                            <thead class="table-light align-middle">
+                            <thead class="table-secondary align-middle">
                                 <tr>
                                     <th class="text-center" style="width: 44px;">
                                         <input type="checkbox" class="form-check-input js-select-all-group" aria-label="Pilih semua activity terisi pada {{ $group['objective_id'] }}">
@@ -125,8 +121,10 @@
                                     <th class="text-center" style="width: 48px;">NO</th>
                                     <th>Activity</th>
                                     <th class="text-center" style="width: 90px;">Capability Level</th>
-                                    <th style="width: 26%;">Self-Assessment Auditee</th>
-                                    <th class="text-center" style="width: 130px;">Adopsi</th>
+                                    <th class="text-center" style="width: 85px;">Rating</th>
+                                    <th style="width: 18%;">Evidence</th>
+                                    <th style="width: 18%;">Notes</th>
+                                    <th class="text-center" style="width: 120px;">Adopsi</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -171,26 +169,31 @@
                                             @if($levelSpans[$rowIndex] > 0)
                                                 <td class="text-center fw-semibold" rowspan="{{ $levelSpans[$rowIndex] }}">{{ $row['capability_lvl'] ?: '-' }}</td>
                                             @endif
+                                            <td class="text-center small fw-bold {{ \App\Models\SelfAssessmentEntry::ratingCssClassFor($self?->level_achieved) }}">
+                                                {{ $self?->level_achieved ?: '-' }}
+                                            </td>
                                             <td class="small">
-                                                @if($self)
-                                                    <span class="badge bg-primary mb-1">{{ $self->level_achieved ?? 'Belum dirating' }}</span>
-                                                    @if($self->evidence)
-                                                        <div class="text-dark"><strong>Evidence:</strong> {{ $self->evidence }}</div>
-                                                    @endif
+                                                @if($self && $self->evidence)
+                                                    <div class="text-dark" style="white-space: pre-line;">{{ $self->evidence }}</div>
                                                 @else
-                                                    <span class="text-muted">Belum diisi</span>
+                                                    <span class="text-muted">-</span>
+                                                @endif
+                                            </td>
+                                            <td class="small">
+                                                @if($self && $self->notes)
+                                                    <div class="text-dark" style="white-space: pre-wrap;">{{ $self->notes }}</div>
+                                                @else
+                                                    <span class="text-muted">-</span>
                                                 @endif
                                             </td>
                                             <td class="text-center small">
                                                 @if($self && $self->adopted_at)
-                                                    <span class="badge bg-success-subtle text-success border border-success-subtle">
-                                                        Diadopsi
-                                                    </span>
+                                                    <span class="badge bg-light text-dark border">Diadopsi</span>
                                                     <div class="text-muted mt-1" style="font-size: 0.72rem;">
                                                         {{ $self->adopted_at->format('d M H:i') }}
                                                     </div>
                                                 @elseif($self)
-                                                    <span class="badge bg-warning-subtle text-dark border">Menunggu review</span>
+                                                    <span class="text-muted">Menunggu review</span>
                                                 @else
                                                     <span class="text-muted">-</span>
                                                 @endif
@@ -228,4 +231,10 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 </script>
+<style>
+    .rating-full { background-color: #198754 !important; color: #fff !important; }
+    .rating-high { background-color: #0dcaf0 !important; color: #042c55 !important; }
+    .rating-medium { background-color: #ffe69c !important; color: #5c4705 !important; }
+    .rating-low { background-color: #f8d7da !important; color: #842029 !important; }
+</style>
 @endsection

@@ -138,7 +138,7 @@ class SelfAssessmentFlowTest extends TestCase
     {
         $assessor = $this->makeUser('assessor@example.com', UserRole::User, UserAccessProfile::Assessor, [1]);
         $auditee = $this->makeUser('auditee@example.com', UserRole::User, UserAccessProfile::Viewer, [1]);
-        $evaluation = $this->makeEvaluation($assessor->id, 1, '2026', ['EDM01', 'BAI01']);
+        $evaluation = $this->makeEvaluation($assessor->id, 1, '2026', ['EDM01', 'APO12', 'BAI01']);
 
         // Official score exists on BAI01 and must remain untouched.
         TrsActivityeval::create([
@@ -170,18 +170,24 @@ class SelfAssessmentFlowTest extends TestCase
             ->assertOk()
             ->assertSee('Assessment Ditugaskan (1)')
             ->assertSee('Tugas Anda')
+            ->assertSee('Progres')
+            ->assertSee('data-column="self_task"', false)
+            ->assertSee('data-column="self_progress"', false)
             ->assertSee('EDM01')
             ->assertSee('Isi Self Assessment')
+            ->assertDontSee('class="self-task"', false)
             ->assertDontSee('Self Assessment (1)')
             ->assertDontSee('tab-panel-self-assessment', false);
         $this->assertMatchesRegularExpression('#/assessment/[0-9a-f]+/self-assessment"#', $listResponse->getContent());
 
-        // Self-assessment workspace renders EDM01 but hides unassigned BAI01.
+        // Self-assessment workspace renders EDM01 including visible Notes column, and hides unassigned BAI01.
         $this->get('/assessment/'.$evaluation->encrypted_id.'/self-assessment')
             ->assertOk()
             ->assertSee('EDM01')
             ->assertSee('Review governance principles')
             ->assertSee('MODE SELF-ASSESSMENT')
+            ->assertSee('id="note_101"', false)
+            ->assertDontSee('notes-cell d-none', false)
             ->assertDontSee('Managed Programs')
             ->assertDontSee('Maintain program standards');
 
@@ -231,7 +237,8 @@ class SelfAssessmentFlowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.activityData.101.level_achieved', 'L')
             ->assertJsonPath('data.activityData.101.evidence', 'SOP Auditee 2026 Rev 1')
-            ->assertJsonPath('data.activityData.101.notes', null);
+            ->assertJsonPath('data.activityData.101.notes', 'Catatan self-assessment auditee')
+            ->assertJsonPath('data.notes.101', 'Catatan self-assessment auditee');
 
         $this->assertDatabaseHas('trs_self_assessment_entries', [
             'eval_id' => $evaluation->eval_id,
@@ -239,8 +246,7 @@ class SelfAssessmentFlowTest extends TestCase
             'activity_id' => 101,
             'level_achieved' => 'L',
             'evidence' => 'SOP Auditee 2026 Rev 1',
-            // Auditee only fills rating and evidence; notes stay with the Assessor.
-            'notes' => null,
+            'notes' => 'Catatan self-assessment auditee',
         ]);
 
         // Official trs_activityeval must NOT have activity 101 yet.
@@ -255,7 +261,7 @@ class SelfAssessmentFlowTest extends TestCase
         $admin = $this->makeUser('admin@example.com', UserRole::Admin, null, [1]);
         $assessor = $this->makeUser('assessor@example.com', UserRole::User, UserAccessProfile::Assessor, [1]);
         $auditee = $this->makeUser('auditee@example.com', UserRole::User, UserAccessProfile::Viewer, [1]);
-        $evaluation = $this->makeEvaluation($assessor->id, 1, '2026', ['EDM01', 'BAI01']);
+        $evaluation = $this->makeEvaluation($assessor->id, 1, '2026', ['EDM01', 'APO12', 'BAI01']);
 
         TrsActivityeval::create([
             'eval_id' => $evaluation->eval_id,
@@ -280,7 +286,7 @@ class SelfAssessmentFlowTest extends TestCase
             'organization_id' => 1,
             'eval_id' => $evaluation->eval_id,
             'user_id' => $auditee->id,
-            'objective_ids' => ['EDM01'],
+            'objective_ids' => ['EDM01', 'APO12'],
         ])->assertRedirect();
 
         $assignment = SelfAssessmentAssignment::query()->firstOrFail();
@@ -288,28 +294,43 @@ class SelfAssessmentFlowTest extends TestCase
         $this->actingAs($auditee)->postJson('/assessment/'.$evaluation->encrypted_id.'/self-assessment/submit', [
             'assessmentData' => [
                 'EDM01' => [2 => ['activities' => [101 => 1.0]]],
+                'APO12' => [2 => ['activities' => [102 => 0.7]]],
             ],
-            'notes' => [101 => 'Catatan auditee diabaikan'],
-            'evidence' => [101 => 'Dokumen Kebijakan'],
+            'notes' => [
+                101 => 'Catatan auditee diabaikan jika assessor sudah isi',
+                102 => 'Catatan auditee untuk diadopsi',
+            ],
+            'evidence' => [
+                101 => 'Dokumen Kebijakan',
+                102 => 'Daftar Risiko TI',
+            ],
         ])->assertOk();
 
-        // Assessor reviews and adopts activity 101.
+        // Assessor reviews and sees Rating, Evidence, and Notes in separate clean columns.
         $this->actingAs($assessor)
             ->get('/assessment/'.$evaluation->encrypted_id.'/self-assessment/review')
             ->assertOk()
             ->assertSee('Dokumen Kebijakan')
-            ->assertDontSee('Catatan auditee diabaikan')
+            ->assertSee('Catatan auditee diabaikan jika assessor sudah isi')
+            ->assertSee('Catatan auditee untuk diadopsi')
             ->assertSee('EDM01')
-            // Pure self-assessment view: numbered activities, no official assessor column, translate button.
+            // Pure self-assessment view: split Rating/Evidence/Notes columns, no combined column or official assessor column.
             ->assertSee('<th class="text-center" style="width: 48px;">NO</th>', false)
             ->assertSee('Capability Level')
+            ->assertSee('<th class="text-center" style="width: 85px;">Rating</th>', false)
+            ->assertSee('<th style="width: 18%;">Evidence</th>', false)
+            ->assertSee('<th style="width: 18%;">Notes</th>', false)
+            ->assertSee('rating-full', false)
+            ->assertSee('rating-high', false)
+            ->assertDontSee('Self-Assessment Auditee')
             ->assertDontSee('Nilai Resmi Assessor')
+            ->assertDontSee('bg-primary-subtle', false)
             ->assertSee('js-translate-toggle', false)
             ->assertSee('data-translate', false);
 
         $this->post('/assessment/'.$evaluation->encrypted_id.'/self-assessment/review/adopt', [
             'assignment_id' => $assignment->id,
-            'activity_ids' => [101],
+            'activity_ids' => [101, 102],
         ])->assertRedirect();
 
         $this->assertDatabaseHas('trs_activityeval', [
@@ -317,8 +338,16 @@ class SelfAssessmentFlowTest extends TestCase
             'activity_id' => 101,
             'level_achieved' => 'F',
             'evidence' => 'Dokumen Kebijakan',
-            // Adoption copies rating and evidence but keeps the Assessor's own notes.
+            // Existing official Assessor note must remain intact.
             'notes' => 'Catatan resmi assessor',
+        ]);
+        $this->assertDatabaseHas('trs_activityeval', [
+            'eval_id' => $evaluation->eval_id,
+            'activity_id' => 102,
+            'level_achieved' => 'L',
+            'evidence' => 'Daftar Risiko TI',
+            // Empty official note picks up Auditee's note on adoption.
+            'notes' => 'Catatan auditee untuk diadopsi',
         ]);
         // Unrelated BAI01 official row must NOT be purged.
         $this->assertDatabaseHas('trs_activityeval', [
@@ -369,31 +398,46 @@ class SelfAssessmentFlowTest extends TestCase
             'assessmentData' => ['EDM01' => [2 => ['activities' => [101 => 1.0]]]],
             'evidence' => [101 => 'SOP Alpha'],
             'evidenceNames' => [101 => ['SOP Alpha']],
+            'notes' => [101 => 'Catatan Alpha'],
         ])->assertOk();
 
         $this->actingAs($auditeeB)->postJson('/assessment/'.$evaluation->encrypted_id.'/self-assessment/save', [
             'assessmentData' => [
                 'EDM01' => [2 => ['activities' => [101 => 0.4]]],
-                'APO12' => [2 => ['activities' => [102 => 0.7]]],
             ],
             'evidence' => [101 => 'Kebijakan Beta'],
             'evidenceNames' => [101 => ['Kebijakan Beta']],
+            'notes' => [
+                101 => 'Catatan Beta',
+                // Auditee can also leave a note-only entry without rating or evidence.
+                102 => 'Catatan khusus APO12 tanpa rating',
+            ],
         ])->assertOk();
 
-        // Assessor sees every auditee's answer per activity inside the existing assessment detail page.
+        // Assessor sees every auditee's rating, evidence, and notes per activity inside assessment detail.
         $this->actingAs($assessor)
             ->get('/assessment/'.$evaluation->encrypted_id)
             ->assertOk()
             ->assertSee('Jawaban Self-Assessment Auditee')
             ->assertSee('Jawaban Auditee')
+            ->assertSee('Hide Auditee')
+            ->assertSee('auditee-subgrid-head', false)
+            ->assertSee('auditee-rating-cell rating-full', false)
+            ->assertSee('auditee-rating-cell rating-medium', false)
             ->assertSee('Auditee.alpha')
             ->assertSee('Auditee.beta')
             ->assertSee('SOP Alpha')
             ->assertSee('Kebijakan Beta')
+            ->assertSee('Catatan Alpha')
+            ->assertSee('Catatan Beta')
+            ->assertSee('Catatan khusus APO12 tanpa rating')
+            ->assertSee('data-notes="Catatan Alpha"', false)
+            ->assertSee('data-notes="Catatan Beta"', false)
             ->assertSee('data-activity-id="101"', false)
             ->assertSee('data-rating="F"', false)
             ->assertSee('data-rating="P"', false)
-            ->assertSee('data-rating="L"', false);
+            ->assertDontSee('auditee-color-', false)
+            ->assertDontSee('auditee-consensus', false);
 
         // Answers are suggestions only: nothing reaches the official evaluation until the Assessor saves.
         $this->assertDatabaseMissing('trs_activityeval', ['eval_id' => $evaluation->eval_id]);
@@ -404,6 +448,7 @@ class SelfAssessmentFlowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.activityData.101.level_achieved', 'F')
             ->assertJsonPath('data.activityData.101.evidence', 'SOP Alpha')
+            ->assertJsonPath('data.activityData.101.notes', 'Catatan Alpha')
             ->assertJsonMissingPath('data.activityData.102');
 
         // A read-only auditee opening the official detail page never sees other auditees' answers.
@@ -411,7 +456,83 @@ class SelfAssessmentFlowTest extends TestCase
             ->get('/assessment/'.$evaluation->encrypted_id)
             ->assertOk()
             ->assertDontSee('Jawaban Self-Assessment Auditee')
-            ->assertDontSee('Kebijakan Beta');
+            ->assertDontSee('Kebijakan Beta')
+            ->assertDontSee('Catatan Beta');
+    }
+
+    public function test_result_page_shows_both_self_assessment_and_official_results_with_proper_isolation(): void
+    {
+        $assessor = $this->makeUser('assessor@example.com', UserRole::User, UserAccessProfile::Assessor, [1]);
+        $auditeeA = $this->makeUser('auditee.alpha@example.com', UserRole::User, UserAccessProfile::Viewer, [1]);
+        $auditeeB = $this->makeUser('auditee.beta@example.com', UserRole::User, UserAccessProfile::Viewer, [1]);
+        $evaluation = $this->makeEvaluation($assessor->id, 1, '2026', ['EDM01', 'APO12', 'BAI01']);
+
+        $this->actingAs($assessor);
+        $this->post('/assessment/assignments', [
+            'organization_id' => 1,
+            'eval_id' => $evaluation->eval_id,
+            'user_id' => $auditeeA->id,
+            'objective_ids' => ['EDM01'],
+        ])->assertRedirect();
+        $this->post('/assessment/assignments', [
+            'organization_id' => 1,
+            'eval_id' => $evaluation->eval_id,
+            'user_id' => $auditeeB->id,
+            'objective_ids' => ['APO12'],
+        ])->assertRedirect();
+
+        // Auditee A rates EDM01 activity 101 as F -> level 2 self-assessment score.
+        $this->actingAs($auditeeA)->postJson('/assessment/'.$evaluation->encrypted_id.'/self-assessment/submit', [
+            'assessmentData' => ['EDM01' => [2 => ['activities' => [101 => 1.0]]]],
+        ])->assertOk();
+
+        // Auditee B rates APO12 activity 102 as P -> level 0 self-assessment score.
+        $this->actingAs($auditeeB)->postJson('/assessment/'.$evaluation->encrypted_id.'/self-assessment/save', [
+            'assessmentData' => ['APO12' => [2 => ['activities' => [102 => 1 / 3]]]],
+        ])->assertOk();
+
+        // Auditee A sees BOTH their own Self-Assessment (EDM01 = 2) AND official assessment (EDM01, APO12, BAI01), never Auditee B's self-assessment.
+        $auditeeResultHtml = $this->actingAs($auditeeA)
+            ->get('/assessment/'.$evaluation->encrypted_id.'/result')
+            ->assertOk()
+            ->assertSee('Hasil Self-Assessment')
+            ->assertSee('Hasil Assessment Utama')
+            ->assertSee('id="self-assessment-result-card"', false)
+            ->assertSee('id="official-assessment-result-card"', false)
+            ->assertSee('1/1 activity')
+            ->assertSee('EDM01')
+            ->assertSee('APO12')
+            ->assertSee('BAI01')
+            ->assertDontSee('Auditee.beta')
+            ->getContent();
+
+        $selfCardStart = strpos($auditeeResultHtml, 'id="self-assessment-result-card"');
+        $officialCardStart = strpos($auditeeResultHtml, 'id="official-assessment-result-card"');
+        $this->assertNotFalse($selfCardStart);
+        $this->assertNotFalse($officialCardStart);
+        $selfCardHtml = substr($auditeeResultHtml, $selfCardStart, $officialCardStart - $selfCardStart);
+        $this->assertStringContainsString('EDM01', $selfCardHtml);
+        $this->assertStringNotContainsString('BAI01', $selfCardHtml);
+        $this->assertStringNotContainsString('APO12', $selfCardHtml);
+
+        // Assessor sees every auditee's self-assessment result alongside official results + radar when 3 GAMOs are covered.
+        $this->actingAs($assessor)->post('/assessment/assignments', [
+            'organization_id' => 1,
+            'eval_id' => $evaluation->eval_id,
+            'user_id' => $auditeeB->id,
+            'objective_ids' => ['APO12', 'BAI01'],
+        ])->assertRedirect();
+
+        $this->actingAs($assessor)
+            ->get('/assessment/'.$evaluation->encrypted_id.'/result')
+            ->assertOk()
+            ->assertSee('Hasil Self-Assessment')
+            ->assertSee('Hasil Assessment Utama')
+            ->assertSee('Review Self-Assessment')
+            ->assertSee('Auditee.alpha')
+            ->assertSee('Auditee.beta')
+            ->assertSee('id="self-assessment-radar"', false)
+            ->assertSee('id="result-radar"', false);
     }
 
     public function test_assessor_sets_auditees_per_gamo_from_user_checklist(): void

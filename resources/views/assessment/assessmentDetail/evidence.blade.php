@@ -145,7 +145,11 @@
                                         @endif
                                     </td>
                                     <td class="text-center">
-                                        @if ($canManageAssessment ?? false)
+                                        @if ($evidence->eval_id === null)
+                                            <a href="{{ route('master-evidence.index', ['organization_id' => $evidence->organization_id]) }}"
+                                                class="btn btn-sm btn-outline-secondary"
+                                                title="Evidence tingkat company">Master</a>
+                                        @elseif ($canManageAssessment ?? false)
                                             <button class="btn btn-sm btn-outline-warning btn-edit-evidence"
                                                 title="Edit" data-bs-toggle="modal" data-bs-target="#addEvidenceModal"
                                                 data-evidence="{{ json_encode($evidence) }}">

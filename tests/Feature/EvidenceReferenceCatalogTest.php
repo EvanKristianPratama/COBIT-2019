@@ -249,7 +249,8 @@ class EvidenceReferenceCatalogTest extends TestCase
         MstEvidence::create(['organization_id' => 1, 'judul_dokumen' => 'Company evidence stays scoped']);
         $this->actingAs($this->user());
 
-        $response = $this->get(route('master-evidence.index'))->assertOk()
+        // When no company is selected (?organization_id= empty), dictionary still renders without scoped company evidence
+        $response = $this->get(route('master-evidence.index', ['organization_id' => '']))->assertOk()
             ->assertSee('Kamus Referensi · EDM01')->assertSee('Pedoman tata kelola')
             ->assertSee('Evaluate governance')->assertSee('Governance metric')
             ->assertDontSee('Company evidence stays scoped')->assertDontSee('data-select-evidence-ref', false)
@@ -259,9 +260,14 @@ class EvidenceReferenceCatalogTest extends TestCase
         $this->assertLessThan(strpos($html, 'id="company-evidence"'), strpos($html, 'Governance metric'));
         $this->assertStringContainsString('name="reference_gamo" value="EDM01"', $html);
 
+        // Visiting /master-evidence directly opens the user's active company immediately alongside the dictionary
+        $this->get(route('master-evidence.index'))->assertOk()
+            ->assertSee('Company evidence stays scoped')
+            ->assertSee('id="addMasterEvidenceButton"', false);
+
         DB::table('mst_objective')->insert(['objective_id' => 'APO02', 'focus_area_id' => 1, 'objective' => 'Managed Strategy']);
         MstEvidenceRef::create(['focus_area_id' => 1, 'objective_id' => 'APO02', 'nama_dokumen' => 'Rencana Strategis TI', 'is_active' => true]);
-        $this->get(route('master-evidence.index', ['reference_gamo' => 'APO02']))
+        $this->get(route('master-evidence.index', ['organization_id' => '', 'reference_gamo' => 'APO02']))
             ->assertOk()->assertSee('Kamus Referensi · APO02')->assertSee('Rencana Strategis TI')->assertDontSee('Pedoman tata kelola');
         $this->get(route('master-evidence.index', ['organization_id' => 2]))->assertForbidden();
     }

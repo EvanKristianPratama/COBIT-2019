@@ -94,14 +94,33 @@ Route::middleware(['auth', 'approved.user', 'role_or_permission:admin|assessment
     Route::put('/assessment/{evalId}/self-assessment/evidence/{evidenceId}', [SelfAssessmentController::class, 'updateEvidence'])
         ->whereNumber('evidenceId')
         ->name('assessment.self-assessment.evidence.update');
+    Route::post('/assessment/{evalId}/evidence/suggest-gamo', [EvidenceController::class, 'suggestGamo'])
+        ->name('assessment.evidence.suggest-gamo');
 });
 
-// Assessment Detail, Evidence & Target Maturity read routes
-Route::middleware(['auth', 'permission:assessments.view'])->group(function () {
+// Master Evidence / Evidence Company read & contributor routes
+Route::middleware(['auth', 'permission:assessments.view|assessments.self-assess'])->group(function () {
     Route::get('/master-evidence', [MasterEvidenceController::class, 'index'])
         ->name('master-evidence.index');
     Route::get('/master-evidence/dictionary', [MasterEvidenceDictionaryController::class, 'index'])
         ->name('master-evidence.dictionary');
+});
+
+Route::middleware(['auth', 'approved.user', 'role_or_permission:admin|assessments.input|assessments.self-assess'])->group(function () {
+    Route::post('/master-evidence', [MasterEvidenceController::class, 'store'])
+        ->name('master-evidence.store');
+    Route::post('/master-evidence/suggest-gamo', [MasterEvidenceController::class, 'suggestGamo'])
+        ->name('master-evidence.suggest-gamo');
+    Route::put('/master-evidence/{evidenceId}', [MasterEvidenceController::class, 'update'])
+        ->whereNumber('evidenceId')
+        ->name('master-evidence.update');
+    Route::delete('/master-evidence/{evidenceId}', [MasterEvidenceController::class, 'destroy'])
+        ->whereNumber('evidenceId')
+        ->name('master-evidence.destroy');
+});
+
+// Assessment Detail & Target Maturity read routes
+Route::middleware(['auth', 'permission:assessments.view'])->group(function () {
     Route::resource('assessment/target-maturity', TargetMaturityController::class)
         ->only(['index']);
 
@@ -117,14 +136,6 @@ Route::middleware(['auth', 'permission:assessments.view'])->group(function () {
 
 // Assessment Write / Mutation routes
 Route::middleware(['auth', 'permission:assessments.input'])->group(function () {
-    Route::post('/master-evidence', [MasterEvidenceController::class, 'store'])
-        ->name('master-evidence.store');
-    Route::put('/master-evidence/{evidenceId}', [MasterEvidenceController::class, 'update'])
-        ->whereNumber('evidenceId')
-        ->name('master-evidence.update');
-    Route::delete('/master-evidence/{evidenceId}', [MasterEvidenceController::class, 'destroy'])
-        ->whereNumber('evidenceId')
-        ->name('master-evidence.destroy');
 
     Route::resource('assessment/target-maturity', TargetMaturityController::class)
         ->only(['store', 'destroy']);

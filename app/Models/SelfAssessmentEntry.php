@@ -27,6 +27,46 @@ class SelfAssessmentEntry extends Model
         'adopted_at' => 'datetime',
     ];
 
+    public static function normalizeOptionalText(mixed $value): ?string
+    {
+        $trimmed = trim((string) ($value ?? ''));
+
+        return $trimmed !== '' ? $trimmed : null;
+    }
+
+    public function normalizedNotes(): ?string
+    {
+        return static::normalizeOptionalText($this->notes);
+    }
+
+    public static function ratingCssClassFor(?string $level): string
+    {
+        return match (strtoupper(trim((string) $level))) {
+            'F' => 'rating-full',
+            'L' => 'rating-high',
+            'P' => 'rating-medium',
+            'N' => 'rating-low',
+            default => '',
+        };
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function normalizedEvidenceNames(): array
+    {
+        $names = is_array($this->evidence_names) && $this->evidence_names !== []
+            ? $this->evidence_names
+            : preg_split('/\r\n|\r|\n/', (string) $this->evidence);
+
+        return collect($names ?: [])
+            ->map(fn ($name): string => trim((string) $name))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     public function assignment(): BelongsTo
     {
         return $this->belongsTo(SelfAssessmentAssignment::class, 'assignment_id', 'id');

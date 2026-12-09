@@ -9,10 +9,13 @@ use App\Models\User;
 use App\Http\Requests\AssessmentEval\UpsertEvidenceRequest;
 use App\Services\Assessment\Access\AssessmentAccessService;
 use App\Services\Assessment\Evidence\AssessmentEvidenceService;
+use App\Services\Assessment\Evidence\EvidenceGamoSuggestionService;
 use App\Services\Assessment\Evidence\EvidenceReferenceCatalog;
 use App\Services\Cobit\GamoOverviewService;
+use App\Support\Authorization\PermissionCatalog;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -22,7 +25,8 @@ class MasterEvidenceController extends Controller
     public function __construct(
         private readonly AssessmentAccessService $assessmentAccessService,
         private readonly EvidenceReferenceCatalog $referenceCatalog,
-        private readonly GamoOverviewService $gamoOverview
+        private readonly GamoOverviewService $gamoOverview,
+        private readonly ?EvidenceGamoSuggestionService $gamoSuggestionService = null
     ) {
     }
 
@@ -35,17 +39,23 @@ class MasterEvidenceController extends Controller
         $evidences = null;
         $manageableEvaluationIds = [];
         $canManageMasterEvidence = false;
+        $canCreateCompanyEvidence = false;
+        $hasCreatedByColumn = Schema::hasColumn('mst_evidence', 'created_by');
         $referenceCatalogReady = $this->referenceCatalog->available();
         $evidenceReferenceOptions = $this->referenceCatalog->options();
         $searchTerm = trim((string) $request->query('search', ''));
         $selectedGroup = (string) $request->query('grup', '');
         $selectedType = (string) $request->query('tipe', '');
+        $selectedSourceScope = (string) $request->query('source_scope', '');
+        $onlyMine = $request->boolean('mine');
         $selectedReferenceGamo = $request->query('reference_gamo');
+        $referencePanelOpen = $request->has('reference_gamo') || $request->boolean('open_ref');
 
         $request->validate([
             'search' => ['nullable', 'string', 'max:150'],
             'grup' => ['nullable', Rule::in(['EDM', 'APO', 'BAI', 'DSS', 'MEA'])],
             'tipe' => ['nullable', Rule::in(['Design', 'Implementation'])],
+            'source_scope' => ['nullable', Rule::in(['company', 'assessment'])],
             'reference_gamo' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -66,10 +76,23 @@ class MasterEvidenceController extends Controller
             );
 
             abort_unless($selectedOrganization, 403);
+        } elseif (! $request->has('organization_id')) {
+            $activeOrganizationId = $user->activeOrganizationId($organizationOptions);
+            if ($activeOrganizationId) {
+                $selectedOrganizationId = (int) $activeOrganizationId;
+                $selectedOrganization = $organizationOptions->firstWhere(
+                    'organization_id',
+                    $selectedOrganizationId
+                );
+            }
+        }
+
+        if ($selectedOrganization) {
 
             $evaluationQuery = $this->evaluationsForOrganization($user, $selectedOrganization);
 
-            $canManageMasterEvidence = $user->can('assessments.input');
+            $canManageMasterEvidence = $user->isAdmin() || $user->can(PermissionCatalog::AssessmentsInput);
+            $canCreateCompanyEvidence = $this->canContributeCompanyEvidence($user);
 
             if ($canManageMasterEvidence) {
                 $manageableEvaluationIds = (clone $evaluationQuery)
@@ -82,8 +105,16 @@ class MasterEvidenceController extends Controller
                     ->all();
             }
 
+            $relations = ['evaluation.organization', 'evaluation.user', 'organization'];
+            if ($hasCreatedByColumn) {
+                $relations[] = 'creator:id,name';
+            }
+            if ($referenceCatalogReady) {
+                $relations[] = 'references';
+            }
+
             $evidenceQuery = MstEvidence::query()
-                ->with(['evaluation.organization', 'evaluation.user', 'organization'])
+                ->with($relations)
                 ->where(function (Builder $query) use ($evaluationQuery, $selectedOrganization): void {
                     $query->where(function (Builder $masterQuery) use ($selectedOrganization): void {
                         $masterQuery->whereNull('eval_id')
@@ -94,8 +125,14 @@ class MasterEvidenceController extends Controller
                     });
                 });
 
-            if ($referenceCatalogReady) {
-                $evidenceQuery->with('references');
+            if ($selectedSourceScope === 'company') {
+                $evidenceQuery->whereNull('eval_id');
+            } elseif ($selectedSourceScope === 'assessment') {
+                $evidenceQuery->whereNotNull('eval_id');
+            }
+
+            if ($onlyMine && $hasCreatedByColumn) {
+                $evidenceQuery->where('created_by', $user->id);
             }
 
             if ($searchTerm !== '') {
@@ -133,7 +170,9 @@ class MasterEvidenceController extends Controller
             }
 
             $evidences = $evidenceQuery
+                ->orderByRaw('CASE WHEN eval_id IS NULL THEN 0 ELSE 1 END')
                 ->orderByDesc('created_at')
+                ->orderByDesc('id')
                 ->paginate(25)
                 ->withQueryString()->fragment('company-evidence');
         }
@@ -145,26 +184,31 @@ class MasterEvidenceController extends Controller
             'evidences',
             'manageableEvaluationIds',
             'canManageMasterEvidence',
+            'canCreateCompanyEvidence',
+            'hasCreatedByColumn',
             'searchTerm',
             'selectedGroup',
             'selectedType',
+            'selectedSourceScope',
+            'onlyMine',
             'referenceCatalogReady',
             'evidenceReferenceOptions',
             'referenceOverview',
-            'selectedReferenceGamo'
+            'selectedReferenceGamo',
+            'referencePanelOpen'
         ));
     }
 
     public function store(Request $request, AssessmentEvidenceService $evidenceService)
     {
         $user = $request->user();
-        abort_unless($user->can('assessments.input'), 403);
+        abort_unless($this->canContributeCompanyEvidence($user), 403);
         $organizationOptions = $user->assignedOrganizations();
         $organizationIds = $organizationOptions->pluck('organization_id')->map(fn ($id): int => (int) $id)->all();
 
         $validated = $request->validate(array_merge(
             [
-                'organization_id' => ['required', 'integer', Rule::in($organizationIds)],
+                'organization_id' => ['required', 'integer'],
             ],
             UpsertEvidenceRequest::evidenceRules(),
             $this->referenceCatalog->rules()
@@ -173,20 +217,23 @@ class MasterEvidenceController extends Controller
         $organization = $organizationOptions->firstWhere('organization_id', (int) $validated['organization_id']);
         abort_unless($organization, 403);
 
-        $evidence = DB::transaction(function () use ($organization, $validated, $evidenceService) {
-            $evidence = $evidenceService->storeForOrganization(
-                $organization,
-                Arr::except($validated, ['organization_id', 'reference_ids'])
-            );
+        $evidence = DB::transaction(function () use ($organization, $validated, $evidenceService, $user) {
+            $attributes = Arr::except($validated, ['organization_id', 'reference_ids']);
+            $attributes['created_by'] = $user->id;
+            $evidence = $evidenceService->storeForOrganization($organization, $attributes);
             $this->referenceCatalog->synchronize($evidence, $validated);
 
             return $evidence;
         });
 
+        if ($this->referenceCatalog->available()) {
+            $evidence->load('references');
+        }
+
         return response()->json([
             'success' => true,
-            'message' => 'Evidence berhasil ditambahkan ke Master Evidence.',
-            'data' => $evidence,
+            'message' => 'Evidence berhasil ditambahkan ke Evidence Company.',
+            'data' => $evidenceService->formatEvidencePayload($evidence),
         ], 201);
     }
 
@@ -198,7 +245,7 @@ class MasterEvidenceController extends Controller
         ]);
 
         $user = $request->user();
-        abort_unless($user->can('assessments.input'), 403);
+        abort_unless($this->canContributeCompanyEvidence($user), 403);
 
         $organization = $user->assignedOrganizations()->firstWhere(
             'organization_id',
@@ -213,20 +260,20 @@ class MasterEvidenceController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Evidence berhasil dihapus dari Master Evidence.',
+            'message' => 'Evidence berhasil dihapus dari Evidence Company.',
         ]);
     }
 
     public function update(Request $request, int $evidenceId, AssessmentEvidenceService $evidenceService)
     {
+        $user = $request->user();
+        abort_unless($this->canContributeCompanyEvidence($user), 403);
+
         $validated = $request->validate(array_merge(
             ['organization_id' => ['required', 'integer']],
             UpsertEvidenceRequest::evidenceRules(),
             $this->referenceCatalog->rules()
         ));
-
-        $user = $request->user();
-        abort_unless($user->can('assessments.input'), 403);
 
         $organization = $user->assignedOrganizations()->firstWhere(
             'organization_id',
@@ -244,15 +291,104 @@ class MasterEvidenceController extends Controller
             return $evidence;
         });
 
+        if ($this->referenceCatalog->available()) {
+            $evidence->load('references');
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'Evidence berhasil diperbarui.',
-            'data' => $evidence,
+            'data' => $evidenceService->formatEvidencePayload($evidence),
         ]);
+    }
+
+    public function suggestGamo(Request $request)
+    {
+        $user = $request->user();
+        abort_unless($this->canContributeCompanyEvidence($user), 403);
+
+        $organizationOptions = $user->assignedOrganizations();
+        $organizationIds = $organizationOptions->pluck('organization_id')->map(fn ($id): int => (int) $id)->all();
+
+        $validated = $request->validate([
+            'organization_id' => ['required', 'integer'],
+            'evidence_id' => ['nullable', 'integer'],
+            'judul_dokumen' => ['nullable', 'string', 'max:255'],
+            'no_dokumen' => ['nullable', 'string', 'max:100'],
+            'summary' => ['nullable', 'string'],
+            'link' => ['nullable', 'string'],
+            'tipe' => ['nullable', 'string', 'max:100'],
+            'ket_tipe' => ['nullable', 'string', 'max:255'],
+            'grup' => ['nullable', 'string', 'max:100'],
+            'focus_area_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $organization = $organizationOptions->firstWhere('organization_id', (int) $validated['organization_id']);
+        abort_unless($organization, 403);
+
+        $suggestionService = $this->gamoSuggestionService ?? app(EvidenceGamoSuggestionService::class);
+        $input = Arr::only($validated, ['judul_dokumen', 'no_dokumen', 'summary', 'link', 'tipe', 'ket_tipe', 'grup']);
+
+        if (! empty($validated['evidence_id'])) {
+            $evidence = MstEvidence::findOrFail((int) $validated['evidence_id']);
+            $this->ensureEvidenceReadableInOrganization($user, $organization, $evidence);
+            $input = $suggestionService->mergeWithEvidence($input, $evidence);
+        }
+
+        $result = $suggestionService->suggest($input, [
+            'focus_area_id' => (int) ($validated['focus_area_id'] ?? 1),
+            'include_activities' => false,
+            'limit' => 8,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'data' => $result,
+        ]);
+    }
+
+    private function canContributeCompanyEvidence(User $user): bool
+    {
+        if ($user->requiresAdminApproval()) {
+            return false;
+        }
+
+        return $user->isAdmin()
+            || $user->can(PermissionCatalog::AssessmentsInput)
+            || $user->can(PermissionCatalog::AssessmentsSelfAssess);
+    }
+
+    private function ensureEvidenceReadableInOrganization(User $user, MstOrganization $organization, MstEvidence $evidence): void
+    {
+        if ($evidence->eval_id === null) {
+            abort_unless((int) $evidence->organization_id === (int) $organization->organization_id, 403);
+
+            return;
+        }
+
+        $evaluation = $this->evaluationsForOrganization($user, $organization)
+            ->where('mst_eval.eval_id', $evidence->eval_id)
+            ->first();
+
+        abort_unless($evaluation !== null, 403);
     }
 
     private function ensureEvidenceIsManageable(User $user, MstOrganization $organization, MstEvidence $evidence): void
     {
+        $canManageAll = $user->isAdmin() || $user->can(PermissionCatalog::AssessmentsInput);
+
+        if (! $canManageAll) {
+            abort_unless(
+                $evidence->eval_id === null
+                && (int) $evidence->organization_id === (int) $organization->organization_id
+                && Schema::hasColumn('mst_evidence', 'created_by')
+                && (int) $evidence->created_by === (int) $user->id,
+                403
+            );
+
+            return;
+        }
+
         if ($evidence->eval_id === null) {
             abort_unless((int) $evidence->organization_id === (int) $organization->organization_id, 403);
 

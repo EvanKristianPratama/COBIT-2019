@@ -2,14 +2,15 @@
 
 namespace App\Services\Assessment\SelfAssessment;
 
-use App\Models\MstActivities;
 use App\Models\MstEval;
 use App\Models\MstEvidence;
 use App\Models\MstObjective;
 use App\Models\SelfAssessmentAssignment;
 use App\Models\SelfAssessmentEntry;
 use App\Models\User;
+use App\Services\Assessment\Eval\ActivityEvaluationService;
 use App\Services\Assessment\Eval\AssessmentDataConverter;
+use App\Services\Assessment\Evidence\AssessmentEvidenceService;
 use App\Services\Assessment\Target\TargetCapabilityService;
 use App\Support\Authorization\PermissionCatalog;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -19,7 +20,9 @@ class SelfAssessmentWorkspaceService
 {
     public function __construct(
         private readonly AssessmentDataConverter $dataConverter,
-        private readonly TargetCapabilityService $targetCapabilities
+        private readonly TargetCapabilityService $targetCapabilities,
+        private readonly ?AssessmentEvidenceService $evidenceService = null,
+        private readonly ?ActivityEvaluationService $activityEvaluationService = null
     ) {
     }
 
@@ -68,13 +71,17 @@ class SelfAssessmentWorkspaceService
             ->get();
 
         $canManageSelfAssessment = $evaluation->status !== 'finished';
+        $evidenceService = $this->evidenceService ?? app(AssessmentEvidenceService::class);
+        $evidences = $evidenceService->getAvailableEvidencesForEvaluation($evaluation)
+            ->map(fn (MstEvidence $evidence): array => $evidenceService->formatEvidencePayload($evidence))
+            ->values();
 
         return [
             'objectives' => $objectives,
             'allObjectives' => $objectives,
             'evalId' => $evaluation->eval_id,
             'evaluation' => $evaluation,
-            'evidences' => MstEvidence::where('eval_id', $evaluation->eval_id)->orderByDesc('created_at')->get(),
+            'evidences' => $evidences,
             'targetCapabilityMap' => $this->targetCapabilities->fetchTargetCapabilities($evaluation),
             'allScopes' => collect(),
             'activeScope' => null,
@@ -88,6 +95,8 @@ class SelfAssessmentWorkspaceService
             'assessmentLoadUrl' => route('assessment.self-assessment.load', $evaluation->encrypted_id),
             'selfAssessmentSubmitUrl' => route('assessment.self-assessment.submit', $evaluation->encrypted_id),
             'selfAssessmentEvidenceStoreUrl' => route('assessment.self-assessment.evidence.store', $evaluation->encrypted_id),
+            'evidenceSuggestUrl' => route('assessment.evidence.suggest-gamo', $evaluation->encrypted_id),
+            'assessmentEvidenceStoreUrl' => route('assessment.self-assessment.evidence.store', $evaluation->encrypted_id),
             'backToAssessmentListUrl' => route('assessment.index'),
         ];
     }
@@ -165,12 +174,8 @@ class SelfAssessmentWorkspaceService
             ->values()
             ->all();
 
-        $activityObjectiveMap = $incomingActivityIds === []
-            ? collect()
-            : MstActivities::query()
-                ->join('mst_practice', 'mst_activities.practice_id', '=', 'mst_practice.practice_id')
-                ->whereIn('mst_activities.activity_id', $incomingActivityIds)
-                ->pluck('mst_practice.objective_id', 'mst_activities.activity_id');
+        $activityObjectiveMap = ($this->activityEvaluationService ?? app(ActivityEvaluationService::class))
+            ->loadActivityObjectiveMap($incomingActivityIds);
 
         foreach ($incomingActivityIds as $activityId) {
             $objectiveId = strtoupper(trim((string) ($activityObjectiveMap[$activityId] ?? '')));
@@ -180,16 +185,10 @@ class SelfAssessmentWorkspaceService
         }
 
         return DB::transaction(function () use ($assignment, $evaluation, $incomingEvaluations, $incomingActivityIds, $submit): SelfAssessmentAssignment {
-            if ($incomingActivityIds !== []) {
-                SelfAssessmentEntry::query()
-                    ->where('assignment_id', $assignment->id)
-                    ->whereNotIn('activity_id', $incomingActivityIds)
-                    ->delete();
-            } else {
-                SelfAssessmentEntry::query()
-                    ->where('assignment_id', $assignment->id)
-                    ->delete();
-            }
+            SelfAssessmentEntry::query()
+                ->where('assignment_id', $assignment->id)
+                ->when($incomingActivityIds !== [], fn ($query) => $query->whereNotIn('activity_id', $incomingActivityIds))
+                ->delete();
 
             foreach ($incomingEvaluations as $item) {
                 $activityId = (int) $item['activity_id'];
@@ -204,8 +203,7 @@ class SelfAssessmentWorkspaceService
                         'level_achieved' => $item['level_achieved'],
                         'evidence' => $item['evidence'] ?? null,
                         'evidence_names' => $item['evidence_names'] ?? null,
-                        // Auditee only rates (N/P/L/F) and attaches evidence; notes stay with the Assessor.
-                        'notes' => null,
+                        'notes' => SelfAssessmentEntry::normalizeOptionalText($item['notes'] ?? null),
                     ]
                 );
             }

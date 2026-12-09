@@ -153,8 +153,9 @@ class SelfAssessmentReviewService
                     continue;
                 }
 
-                $evidenceNames = $this->entryEvidenceNames($entry);
-                if ($entry->level_achieved === null && $evidenceNames === []) {
+                $evidenceNames = $entry->normalizedEvidenceNames();
+                $noteText = $entry->normalizedNotes();
+                if ($entry->level_achieved === null && $evidenceNames === [] && $noteText === null) {
                     continue;
                 }
 
@@ -167,7 +168,9 @@ class SelfAssessmentReviewService
                     'auditee_index' => $index,
                     'user_name' => $assignment->user?->name ?? 'Auditee',
                     'level' => $entry->level_achieved,
+                    'level_class' => SelfAssessmentEntry::ratingCssClassFor($entry->level_achieved),
                     'evidence' => $evidenceNames,
+                    'notes' => $noteText,
                     'submitted' => $isSubmitted,
                     'adopted' => $entry->adopted_at !== null,
                 ];
@@ -196,23 +199,6 @@ class SelfAssessmentReviewService
             'answers' => $answers,
             'assigned_gamos' => $assignedGamos,
         ];
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function entryEvidenceNames(SelfAssessmentEntry $entry): array
-    {
-        $names = is_array($entry->evidence_names) && $entry->evidence_names !== []
-            ? $entry->evidence_names
-            : preg_split('/\r\n|\r|\n/', (string) $entry->evidence);
-
-        return collect($names)
-            ->map(fn ($name): string => trim((string) $name))
-            ->filter()
-            ->unique()
-            ->values()
-            ->all();
     }
 
     private function initials(string $name): string
@@ -263,13 +249,11 @@ class SelfAssessmentReviewService
             return 0;
         }
 
-        $activityObjectiveMap = MstActivities::query()
-            ->join('mst_practice', 'mst_activities.practice_id', '=', 'mst_practice.practice_id')
-            ->whereIn('mst_activities.activity_id', $entries->pluck('activity_id')->all())
-            ->pluck('mst_practice.objective_id', 'mst_activities.activity_id');
+        $activityObjectiveMap = $this->activityEvaluationService
+            ->loadActivityObjectiveMap($entries->pluck('activity_id')->all());
 
         $evidenceMap = $this->activityEvaluationService->loadEvidenceMap($evaluation);
-        // Adoption copies rating and evidence only; the Assessor's official notes are kept.
+        // Preserve existing official Assessor notes; adopt Auditee notes when official notes are empty.
         $officialNotes = TrsActivityeval::query()
             ->where('eval_id', $evaluation->eval_id)
             ->whereIn('activity_id', $entries->pluck('activity_id')->all())
@@ -294,6 +278,8 @@ class SelfAssessmentReviewService
                     continue;
                 }
 
+                $officialNote = SelfAssessmentEntry::normalizeOptionalText($officialNotes[$entry->activity_id] ?? null);
+
                 $this->activityEvaluationService->upsertSingleActivity(
                     $evaluation,
                     [
@@ -301,7 +287,7 @@ class SelfAssessmentReviewService
                         'level_achieved' => $entry->level_achieved,
                         'evidence' => $entry->evidence,
                         'evidence_names' => $entry->evidence_names,
-                        'notes' => $officialNotes[$entry->activity_id] ?? null,
+                        'notes' => $officialNote ?? $entry->normalizedNotes(),
                     ],
                     $activityObjectiveMap,
                     $evidenceMap

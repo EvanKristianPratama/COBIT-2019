@@ -2,6 +2,8 @@
         $overviewText = static fn ($value) => preg_replace('/^[\s"“”]+|[\s"“”]+$/u', '', (string) ($value ?? ''));
         $isMasterReferenceView = $referenceReturnContext === 'master';
         $overviewSelectId = $isMasterReferenceView ? 'referenceGamoSelect' : 'overviewObjective';
+        $masterPanelExpanded = !$isMasterReferenceView || (bool) ($referencePanelOpen ?? false);
+        $canSelectEvidenceRefs = $isMasterReferenceView && ($canCreateCompanyEvidence ?? $canManageMasterEvidence ?? false);
     @endphp
     <div class="card border-0 shadow-sm mb-3 overflow-hidden">
         <div class="card-header border-0 text-white py-3" style="background: linear-gradient(135deg, #081a3d, #0f2b5c);">
@@ -10,10 +12,30 @@
                     <h4 class="mb-1">{{ $overviewTitle }}</h4>
                     <div class="small text-white-50">{{ $referenceReturnContext !== 'component' ? 'Ringkasan GAMO · ' : '' }}{{ $overviewText($focusArea->name) }} · COBIT {{ $focusArea->version }}</div>
                 </div>
-                <a href="{{ $overviewBackUrl }}" class="btn btn-sm btn-outline-light">@if(!$isMasterReferenceView)<i class="fas fa-arrow-left me-2"></i>@endif{{ $overviewBackLabel }}</a>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    @if($isMasterReferenceView)
+                        <button type="button"
+                                class="btn btn-sm btn-outline-light"
+                                data-collapse-toggle="#masterReferenceCollapse"
+                                aria-expanded="{{ $masterPanelExpanded ? 'true' : 'false' }}"
+                                aria-controls="masterReferenceCollapse"
+                                id="toggleMasterReferenceButton">
+                            <span>{{ $masterPanelExpanded ? 'Tutup Kamus Referensi' : 'Lihat Kamus Referensi' }}</span>
+                        </button>
+                    @endif
+                    <a href="{{ $overviewBackUrl }}" class="btn btn-sm btn-outline-light">@if(!$isMasterReferenceView)<i class="fas fa-arrow-left me-2"></i>@endif{{ $overviewBackLabel }}</a>
+                </div>
             </div>
         </div>
-        <div class="card-body">
+        @if(!$isMasterReferenceView)
+            <div class="card-body">
+        @endif
+    @if($isMasterReferenceView)
+    </div>
+    <div class="collapse {{ $masterPanelExpanded ? 'show' : '' }}" id="masterReferenceCollapse">
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body">
+    @endif
             <form method="GET" action="{{ route($overviewRoute) }}" class="row g-2 align-items-end" id="{{ $isMasterReferenceView ? 'referenceGamoForm' : 'overviewGamoForm' }}">
                 <input type="hidden" name="focus_area" value="{{ $focusAreaId }}">
                 @if($dictionaryOrganizationId)
@@ -108,9 +130,9 @@
         @include('shared.evidence-reference.requirements-table', [
             'compact' => false,
             'editable' => auth()->user()->can('design-factors.input'),
-            'selectable' => $isMasterReferenceView && $canManageMasterEvidence,
+            'selectable' => $canSelectEvidenceRefs,
         ])
-        @if($isMasterReferenceView && $catalogReady && $canManageMasterEvidence)
+        @if($canSelectEvidenceRefs && $catalogReady)
             <div class="card-footer bg-white d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
                 <div class="overflow-hidden">
                     <strong class="small" id="selectedEvidenceReferenceCount">0 ref dipilih</strong>
@@ -120,6 +142,9 @@
             </div>
         @endif
     </div>
+    @if($isMasterReferenceView)
+        </div>
+    @endif
 
     @if($catalogReady)
         @can('design-factors.input')
@@ -137,3 +162,24 @@
         .overview-table .overview-label { background: #102b50; color: #fff; vertical-align: top; }
         .overview-text { white-space: pre-line; }
     </style>
+
+    @if($isMasterReferenceView)
+        <script>
+            (() => {
+                const toggleBtn = document.getElementById('toggleMasterReferenceButton');
+                const panel = document.getElementById('masterReferenceCollapse');
+                if (!toggleBtn || !panel) return;
+
+                toggleBtn.addEventListener('click', (event) => {
+                    event.preventDefault();
+                    const nextExpanded = !panel.classList.contains('show');
+                    panel.classList.toggle('show', nextExpanded);
+                    toggleBtn.setAttribute('aria-expanded', nextExpanded ? 'true' : 'false');
+                    const labelSpan = toggleBtn.querySelector('span');
+                    if (labelSpan) {
+                        labelSpan.textContent = nextExpanded ? 'Tutup Kamus Referensi' : 'Lihat Kamus Referensi';
+                    }
+                });
+            })();
+        </script>
+    @endif

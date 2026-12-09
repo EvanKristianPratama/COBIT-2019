@@ -6,13 +6,16 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Assessment\SaveSelfAssessmentRequest;
 use App\Http\Requests\Assessment\StoreSelfAssessmentEvidenceRequest;
 use App\Models\MstEvidence;
+use App\Models\MstOrganization;
 use App\Services\Assessment\Eval\EvaluationReadService;
 use App\Services\Assessment\Evidence\AssessmentEvidenceService;
+use App\Services\Assessment\Evidence\EvidenceReferenceCatalog;
 use App\Services\Assessment\SelfAssessment\SelfAssessmentWorkspaceService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class SelfAssessmentController extends Controller
@@ -20,7 +23,8 @@ class SelfAssessmentController extends Controller
     public function __construct(
         private readonly EvaluationReadService $evaluationReader,
         private readonly SelfAssessmentWorkspaceService $workspaceService,
-        private readonly AssessmentEvidenceService $evidenceService
+        private readonly AssessmentEvidenceService $evidenceService,
+        private readonly ?EvidenceReferenceCatalog $referenceCatalog = null
     ) {
     }
 
@@ -89,16 +93,45 @@ class SelfAssessmentController extends Controller
             return response()->json(['success' => false, 'message' => 'Assessment sudah berstatus Finish.'], 403);
         }
 
-        $evidence = $this->evidenceService->store($evaluation, [
+        $referenceCatalog = $this->referenceCatalog ?? app(EvidenceReferenceCatalog::class);
+        $extra = $request->validate(array_merge(
+            ['save_as_company_master' => ['sometimes', 'boolean']],
+            $referenceCatalog->rules()
+        ));
+
+        $saveAsCompanyMaster = (bool) ($extra['save_as_company_master'] ?? false);
+        $organizationId = $this->evidenceService->resolveOrganizationId($evaluation);
+        $attributes = [
             ...$request->validated(),
-            'organization_id' => $evaluation->organization_id,
+            'organization_id' => $organizationId,
             'created_by' => $user->id,
-        ]);
+        ];
+
+        $evidence = DB::transaction(function () use ($evaluation, $attributes, $extra, $saveAsCompanyMaster, $organizationId, $referenceCatalog) {
+            if ($saveAsCompanyMaster && $organizationId !== null) {
+                $organization = MstOrganization::find($organizationId);
+                if ($organization) {
+                    $evidence = $this->evidenceService->storeForOrganization($organization, $attributes);
+                    $referenceCatalog->synchronize($evidence, $extra);
+
+                    return $evidence;
+                }
+            }
+
+            $evidence = $this->evidenceService->store($evaluation, $attributes);
+            $referenceCatalog->synchronize($evidence, $extra);
+
+            return $evidence;
+        });
+
+        if ($referenceCatalog->available()) {
+            $evidence->load('references');
+        }
 
         return response()->json([
             'success' => true,
             'message' => 'Evidence berhasil ditambahkan.',
-            'data' => $evidence,
+            'data' => $this->evidenceService->formatEvidencePayload($evidence),
         ]);
     }
 

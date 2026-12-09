@@ -83,11 +83,11 @@
                             <a href="{{ route('assessment.report.all') }}" class="btn btn-outline-primary rounded-pill px-3 fw-bold">
                                 <i class="fas fa-chart-line me-2"></i> All Reports
                             </a>
-                            @can('assessments.view')
+                            @if(auth()->user()->isAdmin() || auth()->user()->can('assessments.view') || auth()->user()->can('assessments.self-assess'))
                                 <a href="{{ route('master-evidence.index') }}" class="btn btn-outline-primary rounded-pill px-3 fw-bold">
                                     <i class="fas fa-folder-open me-2"></i> Master Evidence
                                 </a>
-                            @endcan
+                            @endif
                             @can('assessments.input')
                                 <button type="button"
                                         class="btn btn-primary rounded-pill px-3 fw-bold"
@@ -100,54 +100,7 @@
                         </div>
                     </div>
                 </div>
-                @include('assessment.partials.column-filter')
-                <div class="table-responsive">
-                    <table class="table table-bordered table-hover table-sm align-middle shadow-sm bg-white assessment-list-table">
-                        <thead class="table-secondary text-center align-middle">
-                            <tr style="border-bottom: 2px solid #dee2e6;">
-                                @foreach($assessmentColumns as $columnKey => $columnLabel)
-                                    @php
-                                        $isSortable = in_array($columnKey, ['year', 'id', 'updated'], true);
-                                        $isActive = ($sortBy ?? 'year') === $columnKey || (($columnKey === 'year') && ($sortBy ?? '') === 'tahun');
-                                        $currentDir = $sortDirection ?? 'desc';
-                                        $nextDir = ($isActive && $currentDir === 'desc') ? 'asc' : 'desc';
-                                        $sortUrl = request()->fullUrlWithQuery(['sort_by' => $columnKey, 'sort_direction' => $nextDir, 'my_page' => 1, 'assigned_page' => 1]);
-                                    @endphp
-                                    @if($isSortable)
-                                        <th data-column="{{ $columnKey }}" class="text-center align-middle sortable-column-header">
-                                            <a href="{{ $sortUrl }}" class="sortable-header-link text-dark text-decoration-none d-inline-flex align-items-center justify-content-center gap-1" title="Urutkan berdasarkan {{ $columnLabel }} ({{ $nextDir === 'asc' ? 'Terlama ke Terbaru' : 'Terbaru ke Terlama' }})">
-                                                <span>{{ $columnLabel }}</span>
-                                                <span class="sort-icon-wrapper">
-                                                    @if($isActive)
-                                                        @if($currentDir === 'asc')
-                                                            <i class="fas fa-sort-up text-primary"></i>
-                                                        @else
-                                                            <i class="fas fa-sort-down text-primary"></i>
-                                                        @endif
-                                                    @else
-                                                        <i class="fas fa-sort text-muted opacity-40"></i>
-                                                    @endif
-                                                </span>
-                                            </a>
-                                        </th>
-                                    @else
-                                        <th data-column="{{ $columnKey }}">{{ $columnLabel }}</th>
-                                    @endif
-                                @endforeach
-                                <th class="text-center assessment-actions-column">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach($myAssessments as $evaluation)
-                                @include('assessment.partials.evaluation-rows', ['evaluation' => $evaluation])
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-                <!-- Pagination for My Assessments -->
-                <div class="d-flex justify-content-end mt-3">
-                    {{ $myAssessments->appends(request()->query())->links('pagination::bootstrap-5') }}
-                </div>
+                @include('assessment.partials.evaluation-table', ['evaluations' => $myAssessments])
             </div>
         @endif
 
@@ -158,12 +111,6 @@
                         <h4 class="section-title">
                             Assessment Ditugaskan ({{ $assignedAssessments->total() }})
                         </h4>
-                        @if($selfAssignmentCount > 0)
-                            <p class="text-muted small mb-0 mt-1">
-                                <i class="fas fa-user-edit me-1 text-primary"></i>
-                                Anda ditugaskan mengisi {{ $selfAssignmentCount }} assessment. Klik <strong>Isi Self Assessment</strong> pada barisnya untuk mengisi rating N/P/L/F dan evidence GAMO Anda.
-                            </p>
-                        @endif
                     </div>
                     <div>
                         @if($myAssessments->total() === 0)
@@ -171,11 +118,11 @@
                                 <a href="{{ route('assessment.report.all') }}" class="btn btn-outline-primary rounded-pill px-3 fw-bold">
                                     <i class="fas fa-chart-line me-2"></i> All Reports
                                 </a>
-                                @can('assessments.view')
+                                @if(auth()->user()->isAdmin() || auth()->user()->can('assessments.view') || auth()->user()->can('assessments.self-assess'))
                                     <a href="{{ route('master-evidence.index') }}" class="btn btn-outline-primary rounded-pill px-3 fw-bold">
                                         <i class="fas fa-folder-open me-2"></i> Master Evidence
                                     </a>
-                                @endcan
+                                @endif
                                 @can('assessments.input')
                                     <button type="button"
                                             class="btn btn-primary rounded-pill px-3 fw-bold"
@@ -189,53 +136,7 @@
                         @endif
                     </div>
                 </div>
-                @include('assessment.partials.column-filter')
-                <div class="table-responsive">
-                    <table class="table table-bordered table-hover table-sm align-middle shadow-sm bg-white assessment-list-table">
-                        <thead class="table-secondary text-center align-middle">
-                            <tr style="border-bottom: 2px solid #dee2e6;">
-                                @foreach($assessmentColumns as $columnKey => $columnLabel)
-                                    @php
-                                        $isSortable = in_array($columnKey, ['year', 'id', 'updated'], true);
-                                        $isActive = ($sortBy ?? 'year') === $columnKey || (($columnKey === 'year') && ($sortBy ?? '') === 'tahun');
-                                        $currentDir = $sortDirection ?? 'desc';
-                                        $nextDir = ($isActive && $currentDir === 'desc') ? 'asc' : 'desc';
-                                        $sortUrl = request()->fullUrlWithQuery(['sort_by' => $columnKey, 'sort_direction' => $nextDir, 'my_page' => 1, 'assigned_page' => 1]);
-                                    @endphp
-                                    @if($isSortable)
-                                        <th data-column="{{ $columnKey }}" class="text-center align-middle sortable-column-header">
-                                            <a href="{{ $sortUrl }}" class="sortable-header-link text-dark text-decoration-none d-inline-flex align-items-center justify-content-center gap-1" title="Urutkan berdasarkan {{ $columnLabel }} ({{ $nextDir === 'asc' ? 'Terlama ke Terbaru' : 'Terbaru ke Terlama' }})">
-                                                <span>{{ $columnLabel }}</span>
-                                                <span class="sort-icon-wrapper">
-                                                    @if($isActive)
-                                                        @if($currentDir === 'asc')
-                                                            <i class="fas fa-sort-up text-primary"></i>
-                                                        @else
-                                                            <i class="fas fa-sort-down text-primary"></i>
-                                                        @endif
-                                                    @else
-                                                        <i class="fas fa-sort text-muted opacity-40"></i>
-                                                    @endif
-                                                </span>
-                                            </a>
-                                        </th>
-                                    @else
-                                        <th data-column="{{ $columnKey }}">{{ $columnLabel }}</th>
-                                    @endif
-                                @endforeach
-                                <th class="text-center assessment-actions-column">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach($assignedAssessments as $evaluation)
-                                @include('assessment.partials.evaluation-rows', ['evaluation' => $evaluation])
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-                <div class="d-flex justify-content-end mt-3">
-                    {{ $assignedAssessments->appends(request()->query())->links('pagination::bootstrap-5') }}
-                </div>
+                @include('assessment.partials.evaluation-table', ['evaluations' => $assignedAssessments])
             </div>
         @endif
 
@@ -1289,47 +1190,16 @@ document.querySelectorAll('.assessment-table-section').forEach((section) => {
 }
 
 .assessment-list-table [hidden] { display: none !important; }
-.assessment-actions-column { width: 205px; }
+.assessment-actions-column { width: 185px; }
 .assessment-row-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.35rem;
-    max-width: 195px;
+    max-width: 180px;
     margin: 0 auto;
 }
 .assessment-row-actions .btn, .assessment-row-actions form { width: 100%; }
-.self-task {
-    max-width: 195px;
-    margin: 0 auto 0.4rem;
-    padding: 0.45rem 0.5rem;
-    text-align: left;
-    border: 1px solid rgba(13, 110, 253, 0.2);
-    background: rgba(13, 110, 253, 0.04);
-    border-radius: 0.5rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-}
-.self-task__head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.25rem;
-}
-.self-task__label { font-size: 0.72rem; font-weight: 600; color: #0d6efd; white-space: nowrap; }
-.self-task .badge { font-size: 0.66rem; }
-.self-task__gamos { display: flex; flex-wrap: wrap; gap: 0.25rem; }
-.self-task__progress-text {
-    display: flex;
-    justify-content: space-between;
-    gap: 0.25rem;
-    font-size: 0.68rem;
-    color: #6c757d;
-    margin-bottom: 0.15rem;
-}
-.self-task__progress .progress { height: 5px; }
-.self-task__note { font-size: 0.68rem; color: #6c757d; overflow-wrap: anywhere; }
+.assessment-action-primary { grid-column: 1 / -1; }
 .table-filter-btn {
     font-size: 0.8125rem;
     font-weight: 500;

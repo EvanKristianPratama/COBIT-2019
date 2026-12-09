@@ -138,9 +138,6 @@ class AuditeeAssessmentAccessTest extends TestCase
             ['post', '/assessment/1/unlock'],
             ['post', '/assessment/1/evidence'],
             ['put', '/assessment/evidence/1'],
-            ['post', '/master-evidence'],
-            ['put', '/master-evidence/1'],
-            ['delete', '/master-evidence/1'],
             ['post', '/assessment/1/summary/save-note'],
             ['post', '/assessment/target-maturity'],
             ['delete', '/assessment/target-maturity/1'],
@@ -155,6 +152,21 @@ class AuditeeAssessmentAccessTest extends TestCase
             ['get', '/akses-df/toggle'],
             ['get', '/clear-semua'],
             ['get', '/spreadsheet'],
+        ] as [$method, $url]) {
+            $this->json($method, $url, [])->assertForbidden();
+        }
+
+        $readOnlyViewer = $this->user([], [
+            PermissionCatalog::CobitView,
+            PermissionCatalog::AssessmentsResultView,
+            PermissionCatalog::AssessmentsView,
+        ]);
+        $this->actingAs($readOnlyViewer);
+        foreach ([
+            ['post', '/master-evidence'],
+            ['post', '/master-evidence/suggest-gamo'],
+            ['put', '/master-evidence/1'],
+            ['delete', '/master-evidence/1'],
         ] as [$method, $url]) {
             $this->json($method, $url, [])->assertForbidden();
         }
@@ -446,7 +458,11 @@ class AuditeeAssessmentAccessTest extends TestCase
             'objective' => 'Ensured Governance Framework Setting and Maintenance',
         ]);
 
-        $auditee = $this->user(['organization_id' => 1]);
+        $auditee = $this->user(['organization_id' => 1], [
+            PermissionCatalog::CobitView,
+            PermissionCatalog::AssessmentsResultView,
+            PermissionCatalog::AssessmentsView,
+        ]);
         DB::table('mst_evidence')->insert([
             [
                 'eval_id' => null,
@@ -475,6 +491,7 @@ class AuditeeAssessmentAccessTest extends TestCase
 
         $this->assertStringNotContainsString('Tambah Evidence', $html);
         $this->assertStringNotContainsString('id="addMasterEvidenceModal"', $html);
+        $this->assertStringNotContainsString('id="quickCompanyEvidenceCard"', $html);
         $this->assertStringNotContainsString('id="editMasterEvidenceModal"', $html);
         $this->assertStringNotContainsString('id="btn-add-master-evidence"', $html);
     }

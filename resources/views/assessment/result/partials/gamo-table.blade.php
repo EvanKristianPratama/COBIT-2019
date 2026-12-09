@@ -1,6 +1,6 @@
-<div class="card shadow-sm border-0">
+<div class="card shadow-sm border">
     <div class="card-header bg-white py-3">
-        <h6 class="mb-0 fw-bold text-primary"><i class="fas fa-list-ol me-2"></i>Nilai per GAMO</h6>
+        <h6 class="mb-0 fw-bold text-dark">Hasil Assessment Utama · Nilai per GAMO</h6>
     </div>
     <div class="table-responsive">
         <table class="table table-sm table-bordered table-hover align-middle mb-0">
