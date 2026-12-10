@@ -25,6 +25,8 @@
         $auditeeGamoSet = $showAuditeeAnswers ? array_flip($auditeeBoard['assigned_gamos'] ?? []) : [];
         $auditeeRatingLabels = ['F' => 'Fully', 'L' => 'Largely', 'P' => 'Partially', 'N' => 'None'];
         $assessorActivityNotes = $isSelfAssessmentMode ? ($assessorActivityNotes ?? []) : [];
+        $assessorActivityRatings = $isSelfAssessmentMode ? ($assessorActivityRatings ?? []) : [];
+        $otherAuditeeSummaryRows = $isSelfAssessmentMode ? ($otherAuditeeSummaryRows ?? []) : [];
     @endphp
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
@@ -217,11 +219,17 @@
                                     @endif
                                 </div>
                             </div>
-                            @if (method_exists($evaluation, 'isConfirmationOpen') && $evaluation->isConfirmationOpen())
-                                <a href="{{ route('assessment.confirmation.show', $evaluation->encrypted_id) }}" class="btn btn-sm btn-success fw-semibold">
-                                    <i class="fas fa-handshake me-1"></i>Buka Sesi Konfirmasi Penilaian
-                                </a>
-                            @endif
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <div class="form-check form-switch m-0 bg-white px-3 py-1 rounded border">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="toggle-auditor-column" checked>
+                                    <label class="form-check-label small fw-semibold text-dark" for="toggle-auditor-column">Tampilkan kolom auditor</label>
+                                </div>
+                                @if (method_exists($evaluation, 'isConfirmationOpen') && $evaluation->isConfirmationOpen())
+                                    <a href="{{ route('assessment.confirmation.show', $evaluation->encrypted_id) }}" class="btn btn-sm btn-success fw-semibold">
+                                        <i class="fas fa-handshake me-1"></i>Buka Sesi Konfirmasi Penilaian
+                                    </a>
+                                @endif
+                            </div>
                         </div>
                     </div>
                 @endif
@@ -450,6 +458,8 @@
                             <h5 class="recap-title mb-0">Assessment Recapitulation Result</h5>
                             @if ($showAuditeeAnswers)
                                 <div class="small text-muted d-none mt-1" id="recap-auditee-summary"></div>
+                            @elseif ($isSelfAssessmentMode)
+                                <div class="small text-muted d-none mt-1" id="recap-assessor-summary"></div>
                             @endif
                         </div>
                         @if ($showAuditeeAnswers)
@@ -457,9 +467,23 @@
                                 <input class="form-check-input" type="checkbox" role="switch" id="toggle-recap-auditee" checked>
                                 <label class="form-check-label small fw-semibold" for="toggle-recap-auditee">Tampilkan versi auditee</label>
                             </div>
+                        @elseif ($isSelfAssessmentMode)
+                            <div class="d-flex flex-wrap align-items-center gap-3">
+                                <div class="form-check form-switch m-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="toggle-recap-assessor" checked>
+                                    <label class="form-check-label small fw-semibold" for="toggle-recap-assessor">Tampilkan nilai auditor</label>
+                                </div>
+                                @if ($otherAuditeeSummaryRows !== [])
+                                    <div class="form-check form-switch m-0">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="toggle-recap-other-auditees" checked>
+                                        <label class="form-check-label small fw-semibold" for="toggle-recap-other-auditees">Tampilkan auditee lain</label>
+                                    </div>
+                                @endif
+                            </div>
                         @endif
                     </div>
                     <div id="recap-standalone-body"></div>
+                    <div id="recap-other-auditees-wrapper" class="mt-4 d-none"></div>
                 </div>
             </div>
         </div>
@@ -1241,6 +1265,16 @@
                                                         <i class="fas fa-eye-slash"></i>
                                                         <span class="column-toggle-text">Show Auditee</span>
                                                     </button>
+                                                @elseif ($isSelfAssessmentMode)
+                                                    <button type="button" class="btn btn-sm reference-toggle-btn"
+                                                        data-column-toggle="auditor"
+                                                        data-objective-id="{{ $objective->objective_id }}"
+                                                        data-level="{{ $level }}"
+                                                        aria-pressed="true"
+                                                        title="Hide auditor">
+                                                        <i class="fas fa-eye"></i>
+                                                        <span class="column-toggle-text">Hide Auditor</span>
+                                                    </button>
                                                 @endif
                                                 <button class="btn btn-sm level-toggle-btn toggle-level-details"
                                                     type="button" data-objective-id="{{ $objective->objective_id }}"
@@ -1268,6 +1302,9 @@
                                                             <th style="width: 220px;">Practice Name</th>
                                                             <th style="width: 380px;">Activity</th>
                                                             <th style="width: 165px; min-width: 130px;">Rating</th>
+                                                            @if ($isSelfAssessmentMode)
+                                                                <th class="auditor-column auditor-rating-column text-center" style="width: 150px; min-width: 120px;">Rating Auditor</th>
+                                                            @endif
                                                             @if ($showAuditeeAnswers)
                                                                 <th class="auditee-answer-column p-0 align-bottom" style="width: 640px; min-width: 600px;">
                                                                     <div class="text-center py-1" style="border-bottom: 1px solid #d5dcf3;">Jawaban Auditee</div>
@@ -1285,7 +1322,7 @@
                                                             <th style="width: 260px;">Evidence</th>
                                                             <th style="width: 340px; min-width: 300px;">Notes</th>
                                                             @if ($isSelfAssessmentMode)
-                                                                <th class="auditor-note-column" style="width: 300px; min-width: 240px;">Notes Auditor</th>
+                                                                <th class="auditor-column auditor-note-column" style="width: 300px; min-width: 240px;">Notes Auditor</th>
                                                             @elseif ($isConfirmationMode)
                                                                 <th class="confirmation-column" style="width: 340px; min-width: 280px;">Konfirmasi Auditee</th>
                                                             @endif
@@ -1351,6 +1388,26 @@
                                                                             <span class="activity-rating-display" data-activity-id="{{ $activity->activity_id }}">—</span>
                                                                         @endunless
                                                                     </td>
+                                                                    @if ($isSelfAssessmentMode)
+                                                                        @php
+                                                                            $auditorLevel = $assessorActivityRatings[$activity->activity_id] ?? null;
+                                                                            $auditorRatingLabel = $auditorLevel ? ($auditeeRatingLabels[$auditorLevel] ?? $auditorLevel) : null;
+                                                                            $auditorRatingClass = match ($auditorLevel) {
+                                                                                'F' => 'rating-full',
+                                                                                'L' => 'rating-high',
+                                                                                'P' => 'rating-medium',
+                                                                                'N' => 'rating-low',
+                                                                                default => '',
+                                                                            };
+                                                                        @endphp
+                                                                        <td class="auditor-column auditor-rating-cell text-center">
+                                                                            @if ($auditorRatingLabel !== null)
+                                                                                <span class="activity-rating-display {{ $auditorRatingClass }}">{{ $auditorRatingLabel }}</span>
+                                                                            @else
+                                                                                <span class="text-muted small">-</span>
+                                                                            @endif
+                                                                        </td>
+                                                                    @endif
                                                                     @if ($showAuditeeAnswers)
                                                                         @php
                                                                             $activityAnswers = $auditeeAnswers[$activity->activity_id] ?? [];
@@ -1511,7 +1568,7 @@
                                                                         @php
                                                                             $auditorNote = $assessorActivityNotes[$activity->activity_id] ?? null;
                                                                         @endphp
-                                                                        <td class="auditor-note-column auditor-note-cell">
+                                                                        <td class="auditor-column auditor-note-column auditor-note-cell">
                                                                             @if ($auditorNote !== null && $auditorNote !== '')
                                                                                 <div class="auditor-note-text">{{ $auditorNote }}</div>
                                                                             @else
@@ -1576,7 +1633,7 @@
                                                         @endforeach
                                                         @if ($activityCounter === 1)
                                                             <tr>
-                                                                <td colspan="{{ ($showAuditeeAnswers || $isSelfAssessmentMode || $isConfirmationMode) ? 9 : 8 }}" class="text-center text-muted py-4">
+                                                                <td colspan="{{ 8 + ($showAuditeeAnswers ? 1 : 0) + ($isConfirmationMode ? 1 : 0) + ($isSelfAssessmentMode ? 2 : 0) }}" class="text-center text-muted py-4">
                                                                     <i class="fas fa-info-circle me-2"></i>
                                                                     No practices with Level {{ $level }} activities
                                                                     found for assessment.
@@ -1982,6 +2039,8 @@
         window.IS_CONFIRMATION_MODE = {{ $isConfirmationMode ? 'true' : 'false' }};
         window.HAS_AUDITEE_ANSWERS = {{ $showAuditeeAnswers ? 'true' : 'false' }};
         window.AUDITEE_GAMO_SCORES = @json($showAuditeeAnswers ? ($auditeeBoard['gamo_scores'] ?? []) : []);
+        window.ASSESSOR_GAMO_SCORES = @json($isSelfAssessmentMode ? ($assessorGamoScores ?? []) : []);
+        window.OTHER_AUDITEE_SUMMARY_ROWS = @json($isSelfAssessmentMode ? ($otherAuditeeSummaryRows ?? []) : []);
         window.ASSESSMENT_SAVE_URL = @json($assessmentSaveUrl ?? route('assessment.save', $evalId));
         window.ASSESSMENT_LOAD_URL = @json($assessmentLoadUrl ?? route('assessment.load', $evalId));
         window.SELF_ASSESSMENT_SUBMIT_URL = @json($selfAssessmentSubmitUrl ?? null);
@@ -2176,6 +2235,10 @@
                     this.updateLoadingProgress('Setting up activity rating...', 50);
 
                     this.setupActivityRating();
+                    this.setupRecapComparisonToggles();
+                    if (window.IS_SELF_ASSESSMENT_MODE) {
+                        this.setupColumnSwitchToggle('toggle-auditor-column', 'auditor');
+                    }
                     if (window.HAS_AUDITEE_ANSWERS) {
                         this.setupAuditeeAnswers();
                     }
@@ -3609,8 +3672,17 @@
                 });
             }
 
+            getColumnToggleConfig(columnKey) {
+                const map = {
+                    auditee: { label: 'Auditee', hiddenClass: 'auditee-hidden', switchId: 'toggle-auditee-column' },
+                    auditor: { label: 'Auditor', hiddenClass: 'auditor-hidden', switchId: 'toggle-auditor-column' },
+                    reference: { label: 'Reference', hiddenClass: 'reference-hidden', switchId: null },
+                };
+                return map[columnKey] || map.reference;
+            }
+
             syncColumnToggleButton(button, columnKey, isHidden) {
-                const labelText = columnKey === 'auditee' ? 'Auditee' : 'Reference';
+                const { label: labelText } = this.getColumnToggleConfig(columnKey);
                 const icon = button.querySelector('i');
                 const label = button.querySelector('.column-toggle-text, .reference-toggle-text');
                 if (icon) {
@@ -3628,7 +3700,7 @@
                 document.querySelectorAll('[data-column-toggle], [data-reference-toggle]').forEach((button) => {
                     button.addEventListener('click', () => {
                         const columnKey = button.getAttribute('data-column-toggle') || 'reference';
-                        const hiddenClass = columnKey === 'auditee' ? 'auditee-hidden' : 'reference-hidden';
+                        const { hiddenClass, switchId } = this.getColumnToggleConfig(columnKey);
                         const objectiveId = button.getAttribute('data-objective-id');
                         const level = button.getAttribute('data-level');
                         const assessmentSection = objectiveId && level
@@ -3642,13 +3714,31 @@
                         const isHidden = table.classList.toggle(hiddenClass);
                         this.syncColumnToggleButton(button, columnKey, isHidden);
                         this.syncResizedTableWidth(table);
-                        if (columnKey === 'auditee') {
-                            const switchEl = document.getElementById('toggle-auditee-column');
+                        if (switchId) {
+                            const switchEl = document.getElementById(switchId);
                             if (switchEl) {
                                 switchEl.checked = Array.from(document.querySelectorAll('.assessment-table'))
-                                    .some((tbl) => !tbl.classList.contains('auditee-hidden'));
+                                    .some((tbl) => !tbl.classList.contains(hiddenClass));
                             }
                         }
+                    });
+                });
+            }
+
+            setupColumnSwitchToggle(switchId, columnKey) {
+                const toggle = document.getElementById(switchId);
+                if (!toggle) {
+                    return;
+                }
+                const { hiddenClass } = this.getColumnToggleConfig(columnKey);
+                toggle.addEventListener('change', () => {
+                    const hideAll = !toggle.checked;
+                    document.querySelectorAll('.assessment-table').forEach((table) => {
+                        table.classList.toggle(hiddenClass, hideAll);
+                        this.syncResizedTableWidth(table);
+                    });
+                    document.querySelectorAll(`[data-column-toggle="${columnKey}"]`).forEach((btn) => {
+                        this.syncColumnToggleButton(btn, columnKey, hideAll);
                     });
                 });
             }
@@ -4609,28 +4699,7 @@
                     });
                 }
 
-                const toggle = document.getElementById('toggle-auditee-column');
-                if (toggle) {
-                    toggle.addEventListener('change', () => {
-                        const hideAll = !toggle.checked;
-                        document.querySelectorAll('.assessment-table').forEach((table) => {
-                            table.classList.toggle('auditee-hidden', hideAll);
-                            this.syncResizedTableWidth(table);
-                        });
-                        document.querySelectorAll('[data-column-toggle="auditee"]').forEach((btn) => {
-                            this.syncColumnToggleButton(btn, 'auditee', hideAll);
-                        });
-                    });
-                }
-
-                const recapAuditeeToggle = document.getElementById('toggle-recap-auditee');
-                if (recapAuditeeToggle) {
-                    recapAuditeeToggle.addEventListener('change', () => {
-                        if (this.activeDomainFilter === 'recap' || this.activeDomainFilter === 'scope') {
-                            this.updateDomainChart(this.activeDomainFilter);
-                        }
-                    });
-                }
+                this.setupColumnSwitchToggle('toggle-auditee-column', 'auditee');
 
                 document.addEventListener('click', (event) => {
                     const button = event.target.closest('.auditee-apply-btn');
@@ -4656,6 +4725,20 @@
                 };
                 document.addEventListener('change', (event) => syncFromTarget(event.target));
                 document.addEventListener('input', (event) => syncFromTarget(event.target));
+            }
+
+            setupRecapComparisonToggles() {
+                ['toggle-recap-auditee', 'toggle-recap-assessor', 'toggle-recap-other-auditees'].forEach((toggleId) => {
+                    const toggleEl = document.getElementById(toggleId);
+                    if (!toggleEl) {
+                        return;
+                    }
+                    toggleEl.addEventListener('change', () => {
+                        if (this.activeDomainFilter === 'recap' || this.activeDomainFilter === 'scope') {
+                            this.updateDomainChart(this.activeDomainFilter);
+                        }
+                    });
+                });
             }
 
             setupConfirmationActions() {
@@ -5856,31 +5939,45 @@
 
                 return data;
             }
+            getRecapComparisonMode() {
+                if (window.HAS_AUDITEE_ANSWERS && document.getElementById('toggle-recap-auditee')?.checked) {
+                    return 'auditee';
+                }
+                if (window.IS_SELF_ASSESSMENT_MODE && document.getElementById('toggle-recap-assessor')?.checked) {
+                    return 'assessor';
+                }
+                return null;
+            }
             createRecapTable(data) {
                 const wrapper = document.createElement('div');
                 wrapper.className = 'recap-table-wrapper table-responsive';
 
-                const showAuditee = Boolean(
-                    window.HAS_AUDITEE_ANSWERS && document.getElementById('toggle-recap-auditee')?.checked
-                );
+                const comparisonMode = this.getRecapComparisonMode();
+                const showComparison = comparisonMode !== null;
                 const auditeeScoresMap = (window.AUDITEE_GAMO_SCORES && typeof window.AUDITEE_GAMO_SCORES === 'object')
                     ? window.AUDITEE_GAMO_SCORES
                     : {};
+                const assessorScoresMap = (window.ASSESSOR_GAMO_SCORES && typeof window.ASSESSOR_GAMO_SCORES === 'object')
+                    ? window.ASSESSOR_GAMO_SCORES
+                    : {};
 
                 const table = document.createElement('table');
-                table.className = `table table-sm table-bordered recap-table align-middle mb-0${showAuditee ? ' has-auditee-recap' : ''}`;
+                table.className = `table table-sm table-bordered recap-table align-middle mb-0${showComparison ? ' has-auditee-recap' : ''}`;
 
                 // Assessment Recapitulation Result Head
                 const thead = document.createElement('thead');
-                if (showAuditee) {
+                if (showComparison) {
+                    const primaryGroupTitle = comparisonMode === 'assessor' ? 'Nilai Anda (Auditee)' : 'Nilai Assessor';
+                    const comparisonGroupTitle = comparisonMode === 'assessor' ? 'Nilai Auditor' : 'Versi Auditee';
+                    const comparisonLabelTitle = comparisonMode === 'assessor' ? 'Progres Auditor' : 'Auditee &amp; Progres';
                     thead.innerHTML = `
                         <tr>
                             <th rowspan="2" class="align-middle" style="width:55px;">No</th>
                             <th rowspan="2" class="align-middle" style="width:90px;">Domain</th>
                             <th rowspan="2" class="align-middle" style="width:90px;">Gamo</th>
                             <th rowspan="2" class="align-middle">Gamo Name</th>
-                            <th colspan="3" class="text-center">Nilai Assessor</th>
-                            <th colspan="4" class="text-center recap-auditee-head">Versi Auditee</th>
+                            <th colspan="3" class="text-center">${primaryGroupTitle}</th>
+                            <th colspan="4" class="text-center recap-auditee-head">${comparisonGroupTitle}</th>
                             <th rowspan="2" class="text-center align-middle" style="width:85px;">Target</th>
                             <th rowspan="2" class="text-center align-middle" style="width:75px;">Gap</th>
                             <th rowspan="2" class="text-center align-middle" style="width:90px;">Max Level</th>
@@ -5890,7 +5987,7 @@
                             <th style="width:80px;" class="text-center">Score</th>
                             <th style="width:85px;" class="text-center">Value</th>
                             <th style="width:80px;" class="text-center">Rating</th>
-                            <th style="min-width:190px;" class="recap-auditee-head">Auditee &amp; Progres</th>
+                            <th style="min-width:190px;" class="recap-auditee-head">${comparisonLabelTitle}</th>
                             <th style="width:75px;" class="text-center recap-auditee-head">Score</th>
                             <th style="width:80px;" class="text-center recap-auditee-head">Value</th>
                             <th style="width:75px;" class="text-center recap-auditee-head">Rating</th>
@@ -5917,24 +6014,37 @@
                 const levelColors = this.config.levelColors;
                 const levelTextColors = this.config.levelTextColors;
 
-                const renderAuditeeCells = (item) => {
+                const renderComparisonCells = (title, subtext, hasProgress, item) => {
                     const aLevel = Math.min(Math.max(Number(item.level || 0), 0), 5);
                     const aBg = levelColors[aLevel] || '#f8f9fa';
                     const aText = levelTextColors[aLevel] || '#6c757d';
-                    const progressText = item.has_progress
-                        ? `Sudah diisi · ${item.filled_count}/${item.total_activities} (${item.status_label})`
-                        : `Belum diisi · 0/${item.total_activities} (${item.status_label})`;
-                    const progressClass = item.has_progress ? 'text-dark fw-semibold' : 'text-muted';
+                    const progressClass = hasProgress ? 'text-dark fw-semibold' : 'text-muted';
 
                     return `
                         <td class="recap-auditee-cell">
-                            <div class="fw-semibold text-truncate" title="${this.escapeHtml(item.user_name || 'Auditee')}">${this.escapeHtml(item.user_name || 'Auditee')}</div>
-                            <div class="${progressClass}" style="font-size: 0.74rem;">${this.escapeHtml(progressText)}</div>
+                            <div class="fw-semibold text-truncate" title="${this.escapeHtml(title)}">${this.escapeHtml(title)}</div>
+                            <div class="${progressClass}" style="font-size: 0.74rem;">${this.escapeHtml(subtext)}</div>
                         </td>
                         <td class="text-center fw-bold" style="background-color: ${aBg}; color: ${aText};">${aLevel}</td>
                         <td class="text-center fw-semibold text-dark">${this.escapeHtml(item.value_label || '0.00')}</td>
                         <td class="text-center fw-bold text-dark">${this.escapeHtml(item.rating_string || '0N')}</td>
                     `;
+                };
+
+                const renderAuditeeCells = (item) => {
+                    const progressText = item.has_progress
+                        ? `Sudah diisi · ${item.filled_count}/${item.total_activities} (${item.status_label})`
+                        : `Belum diisi · 0/${item.total_activities} (${item.status_label})`;
+                    return renderComparisonCells(item.user_name || 'Auditee', progressText, Boolean(item.has_progress), item);
+                };
+
+                const renderAssessorCells = (item) => {
+                    const rated = Number(item.rated_count || 0);
+                    const total = Number(item.total_activities || 0);
+                    const progressText = rated > 0
+                        ? `Sudah dinilai · ${rated}/${total} activity (${item.status_label || 'Draft'})`
+                        : `Belum dinilai · 0/${total} activity (${item.status_label || 'Draft'})`;
+                    return renderComparisonCells('Auditor / Assessor', progressText, rated > 0, item);
                 };
 
                 const tbody = document.createElement('tbody');
@@ -5971,18 +6081,26 @@
                     }
 
                     const objectiveKey = String(row.objectiveId || '').trim().toUpperCase();
-                    const gamoAuditees = showAuditee
+                    const gamoAuditees = comparisonMode === 'auditee'
                         ? (Array.isArray(auditeeScoresMap[row.objectiveId])
                             ? auditeeScoresMap[row.objectiveId]
                             : (Array.isArray(auditeeScoresMap[objectiveKey]) ? auditeeScoresMap[objectiveKey] : []))
                         : [];
+                    const assessorEntry = comparisonMode === 'assessor'
+                        ? (assessorScoresMap[row.objectiveId] || assessorScoresMap[objectiveKey] || null)
+                        : null;
                     const spanAttr = gamoAuditees.length > 1 ? ` rowspan="${gamoAuditees.length}"` : '';
 
-                    const firstAuditeeHtml = showAuditee
-                        ? (gamoAuditees.length > 0
+                    let comparisonCellHtml = '';
+                    if (comparisonMode === 'auditee') {
+                        comparisonCellHtml = gamoAuditees.length > 0
                             ? renderAuditeeCells(gamoAuditees[0])
-                            : '<td colspan="4" class="text-center text-muted small recap-auditee-cell">Belum ditugaskan</td>')
-                        : '';
+                            : '<td colspan="4" class="text-center text-muted small recap-auditee-cell">Belum ditugaskan</td>';
+                    } else if (comparisonMode === 'assessor') {
+                        comparisonCellHtml = assessorEntry
+                            ? renderAssessorCells(assessorEntry)
+                            : '<td colspan="4" class="text-center text-muted small recap-auditee-cell">Belum dinilai</td>';
+                    }
 
                     const tr = document.createElement('tr');
                     tr.innerHTML = `
@@ -5993,7 +6111,7 @@
                         <td class="text-center fw-bold"${spanAttr} style="background-color: ${bgColor}; color: ${textColor};">${level}</td>
                         <td class="text-center fw-semibold text-dark"${spanAttr}>${valueDisplay}</td>
                         <td class="text-center fw-bold text-dark"${spanAttr}>${ratingDisplay}</td>
-                        ${firstAuditeeHtml}
+                        ${comparisonCellHtml}
                         <td class="text-center text-muted"${spanAttr}>${targetDisplay}</td>
                         <td class="text-center"${spanAttr}><div class="${gapClasses.join(' ')}">${gapDisplay}</div></td>
                         <td class="text-center fw-bold text-secondary"${spanAttr}>${maxCap}</td>
@@ -6035,14 +6153,14 @@
                 const avgMaxLevel = data.length > 0 ? (totalMaxLevel / data.length).toFixed(2) : '0.00';
 
                 const tfoot = document.createElement('tfoot');
-                const auditeeFoot = showAuditee ? '<td colspan="4" class="bg-light"></td>' : '';
+                const comparisonFoot = showComparison ? '<td colspan="4" class="bg-light"></td>' : '';
                 tfoot.innerHTML = `
                     <tr class="table-light fw-bold border-top-2">
                         <td colspan="4" class="text-end pe-3">I&T Maturity Score</td>
                         <td class="text-center bg-primary text-white">${maturity}</td>
                         <td class="bg-light"></td>
                         <td class="bg-light"></td>
-                        ${auditeeFoot}
+                        ${comparisonFoot}
                         <td class="text-center bg-info text-white">${avgTarget}</td>
                         <td class="bg-light"></td>
                         <td class="text-center bg-secondary text-white">${avgMaxLevel}</td>
@@ -6085,19 +6203,24 @@
                 }
 
                 const summaryEl = document.getElementById('recap-auditee-summary');
+                const assessorSummaryEl = document.getElementById('recap-assessor-summary');
+                const otherAuditeesWrapper = document.getElementById('recap-other-auditees-wrapper');
                 if (!show || !data.length) {
                     this.recapStandaloneRow.style.display = 'none';
                     this.recapStandaloneWrapper.style.display = 'none';
                     this.recapStandaloneBody.innerHTML = '';
+                    if (otherAuditeesWrapper) {
+                        otherAuditeesWrapper.innerHTML = '';
+                        otherAuditeesWrapper.classList.add('d-none');
+                    }
                     summaryEl?.classList.add('d-none');
+                    assessorSummaryEl?.classList.add('d-none');
                     return;
                 }
 
-                const showAuditee = Boolean(
-                    window.HAS_AUDITEE_ANSWERS && document.getElementById('toggle-recap-auditee')?.checked
-                );
+                const comparisonMode = this.getRecapComparisonMode();
                 if (summaryEl) {
-                    if (showAuditee) {
+                    if (comparisonMode === 'auditee') {
                         const auditeeMap = window.AUDITEE_GAMO_SCORES || {};
                         let assigned = 0;
                         let worked = 0;
@@ -6120,6 +6243,26 @@
                     }
                 }
 
+                if (assessorSummaryEl) {
+                    if (comparisonMode === 'assessor') {
+                        const assessorMap = window.ASSESSOR_GAMO_SCORES || {};
+                        let ratedGamos = 0;
+                        data.forEach(row => {
+                            const objectiveKey = String(row.objectiveId || '').trim().toUpperCase();
+                            const entry = assessorMap[row.objectiveId] || assessorMap[objectiveKey];
+                            if (entry && Number(entry.rated_count || 0) > 0) {
+                                ratedGamos++;
+                            }
+                        });
+                        assessorSummaryEl.textContent = data.length > 0
+                            ? `GAMO sudah dinilai auditor: ${ratedGamos} dari ${data.length} GAMO yang ditugaskan`
+                            : '';
+                        assessorSummaryEl.classList.toggle('d-none', data.length === 0);
+                    } else {
+                        assessorSummaryEl.classList.add('d-none');
+                    }
+                }
+
                 this.recapStandaloneBody.innerHTML = '';
 
                 const tableContainer = document.createElement('div');
@@ -6127,8 +6270,87 @@
                 tableContainer.appendChild(this.createRecapTable(data));
 
                 this.recapStandaloneBody.appendChild(tableContainer);
+                this.renderOtherAuditeeRecap(otherAuditeesWrapper);
                 this.recapStandaloneRow.style.display = 'flex';
                 this.recapStandaloneWrapper.style.display = 'block';
+            }
+
+            renderOtherAuditeeRecap(container) {
+                if (!container) {
+                    return;
+                }
+
+                const otherRows = Array.isArray(window.OTHER_AUDITEE_SUMMARY_ROWS)
+                    ? window.OTHER_AUDITEE_SUMMARY_ROWS
+                    : [];
+                const toggleChecked = Boolean(document.getElementById('toggle-recap-other-auditees')?.checked);
+
+                if (!window.IS_SELF_ASSESSMENT_MODE || !toggleChecked || otherRows.length === 0) {
+                    container.innerHTML = '';
+                    container.classList.add('d-none');
+                    return;
+                }
+
+                const levelColors = this.config.levelColors;
+                const levelTextColors = this.config.levelTextColors;
+
+                const bodyHtml = otherRows.map((item, idx) => {
+                    const aLevel = Math.min(Math.max(Number(item.level || 0), 0), 5);
+                    const aBg = levelColors[aLevel] || '#f8f9fa';
+                    const aText = levelTextColors[aLevel] || '#6c757d';
+                    const progressText = item.has_progress
+                        ? `${item.filled_count}/${item.total_activities} activity`
+                        : `0/${item.total_activities} activity`;
+
+                    return `
+                        <tr>
+                            <td class="text-center fw-semibold">${idx + 1}</td>
+                            <td class="fw-semibold">${this.escapeHtml(item.user_name || 'Auditee')}</td>
+                            <td class="fw-bold text-secondary">${this.escapeHtml(item.domain || '')}</td>
+                            <td><span class="fw-bold text-primary">${this.escapeHtml(item.objective_id || '')}</span></td>
+                            <td><span class="small text-muted">${this.escapeHtml(item.objective_name || '')}</span></td>
+                            <td class="text-center small">${this.escapeHtml(progressText)}</td>
+                            <td class="text-center"><span class="badge bg-light text-dark border">${this.escapeHtml(item.status_label || 'Assigned')}</span></td>
+                            <td class="text-center fw-bold" style="background-color: ${aBg}; color: ${aText};">${aLevel}</td>
+                            <td class="text-center fw-semibold">${this.escapeHtml(item.value_label || '0.00')}</td>
+                            <td class="text-center fw-bold">${this.escapeHtml(item.rating_string || '0N')}</td>
+                        </tr>
+                    `;
+                }).join('');
+
+                container.innerHTML = `
+                    <div class="bg-white p-4 rounded-lg border border-gray-200 shadow-sm">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                            <div>
+                                <h6 class="fw-bold text-primary mb-0">
+                                    <i class="fas fa-users me-2"></i>Hasil Auditee Lain
+                                </h6>
+                                <div class="small text-muted">Ringkasan penilaian auditee lain pada assessment ini (hanya baca, tidak dapat diubah).</div>
+                            </div>
+                            <span class="badge bg-light text-secondary border">Read-Only</span>
+                        </div>
+                        <div class="recap-table-wrapper table-responsive">
+                            <table class="table table-sm table-bordered recap-table align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th style="width:55px;" class="text-center">No</th>
+                                        <th style="min-width:160px;">Auditee</th>
+                                        <th style="width:85px;">Domain</th>
+                                        <th style="width:90px;">Gamo</th>
+                                        <th>Gamo Name</th>
+                                        <th style="width:130px;" class="text-center">Progres</th>
+                                        <th style="width:110px;" class="text-center">Status</th>
+                                        <th style="width:80px;" class="text-center">Score</th>
+                                        <th style="width:85px;" class="text-center">Value</th>
+                                        <th style="width:80px;" class="text-center">Rating</th>
+                                    </tr>
+                                </thead>
+                                <tbody>${bodyHtml}</tbody>
+                            </table>
+                        </div>
+                    </div>
+                `;
+                container.classList.remove('d-none');
             }
 
             toggleDiagramStandalone(show, data = []) {
@@ -7918,11 +8140,16 @@
             width: 100%;
         }
 
+        .auditor-rating-cell,
         .auditor-note-cell {
             background-color: #f8fafc;
             color: #1e293b;
             font-size: 0.85rem;
             vertical-align: top;
+        }
+
+        .auditor-rating-cell {
+            vertical-align: middle;
         }
 
         .auditor-note-text {
@@ -7935,9 +8162,10 @@
             vertical-align: top;
         }
 
-        /* Self-assessment answers from auditees (Assessor view) */
+        /* Self-assessment answers from auditees (Assessor view) and Auditor columns (Auditee view) */
         body.hide-auditee-answers .auditee-answer-column,
-        .assessment-table.auditee-hidden .auditee-answer-column {
+        .assessment-table.auditee-hidden .auditee-answer-column,
+        .assessment-table.auditor-hidden .auditor-column {
             display: none;
         }
 

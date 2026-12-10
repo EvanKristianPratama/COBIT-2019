@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Assessment\Eval\ActivityEvaluationService;
 use App\Services\Assessment\Eval\AssessmentDataConverter;
 use App\Services\Assessment\Evidence\AssessmentEvidenceService;
+use App\Services\Assessment\Scoring\ObjectiveAssessmentService;
 use App\Services\Assessment\Target\TargetCapabilityService;
 use App\Support\Authorization\PermissionCatalog;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -23,7 +24,9 @@ class SelfAssessmentWorkspaceService
         private readonly AssessmentDataConverter $dataConverter,
         private readonly TargetCapabilityService $targetCapabilities,
         private readonly ?AssessmentEvidenceService $evidenceService = null,
-        private readonly ?ActivityEvaluationService $activityEvaluationService = null
+        private readonly ?ActivityEvaluationService $activityEvaluationService = null,
+        private readonly ?ObjectiveAssessmentService $objectiveAssessment = null,
+        private readonly ?SelfAssessmentReviewService $reviewService = null
     ) {
     }
 
@@ -111,6 +114,8 @@ class SelfAssessmentWorkspaceService
         $objectives = $context['objectives'];
         $assignedActivityIds = $context['assigned_activity_ids'];
         $canManageSelfAssessment = $evaluation->status !== 'finished';
+        $officialSummary = $this->loadOfficialAssessorData($evaluation, $objectives, $assignedActivityIds);
+        $reviewService = $this->reviewService ?? app(SelfAssessmentReviewService::class);
 
         return [
             'objectives' => $objectives,
@@ -127,7 +132,10 @@ class SelfAssessmentWorkspaceService
             'isSelfAssessmentMode' => true,
             'selfAssessmentAssignment' => $assignment,
             'assignedGamoIds' => $assignedObjectiveIds,
-            'assessorActivityNotes' => $this->loadAssessorActivityNotes($evaluation, $assignedActivityIds),
+            'assessorActivityNotes' => $officialSummary['notes'],
+            'assessorActivityRatings' => $officialSummary['ratings'],
+            'assessorGamoScores' => $officialSummary['gamo_scores'],
+            'otherAuditeeSummaryRows' => $reviewService->buildOtherAuditeeSummaryRows($evaluation, $user),
             'assessmentSaveUrl' => route('assessment.self-assessment.save', $evaluation->encrypted_id),
             'assessmentLoadUrl' => route('assessment.self-assessment.load', $evaluation->encrypted_id),
             'selfAssessmentSubmitUrl' => route('assessment.self-assessment.submit', $evaluation->encrypted_id),
@@ -260,26 +268,81 @@ class SelfAssessmentWorkspaceService
     }
 
     /**
-     * Load read-only official assessor notes per activity limited to the auditee's assigned GAMOs.
+     * Load read-only official assessor notes, ratings, and per-GAMO capability metrics limited to assigned GAMOs.
      *
+     * @param  \Illuminate\Database\Eloquent\Collection<int, MstObjective>  $objectives
      * @param  list<int>  $assignedActivityIds
-     * @return array<int, string>
+     * @return array{
+     *     notes: array<int, string>,
+     *     ratings: array<int, string>,
+     *     gamo_scores: array<string, array<string, mixed>>
+     * }
      */
-    private function loadAssessorActivityNotes(MstEval $evaluation, array $assignedActivityIds): array
+    private function loadOfficialAssessorData(MstEval $evaluation, $objectives, array $assignedActivityIds): array
     {
-        if ($assignedActivityIds === []) {
-            return [];
-        }
+        $officialByActivity = $assignedActivityIds === []
+            ? collect()
+            : TrsActivityeval::query()
+                ->where('eval_id', $evaluation->eval_id)
+                ->whereIn('activity_id', $assignedActivityIds)
+                ->get(['activity_id', 'level_achieved', 'evidence', 'notes'])
+                ->toBase()
+                ->keyBy('activity_id');
 
-        return TrsActivityeval::query()
-            ->where('eval_id', $evaluation->eval_id)
-            ->whereIn('activity_id', $assignedActivityIds)
-            ->get(['activity_id', 'notes'])
+        $notes = $officialByActivity
             ->mapWithKeys(function (TrsActivityeval $row): array {
                 $note = TrsActivityeval::extractNoteText($row->notes);
 
                 return $note !== null ? [(int) $row->activity_id => $note] : [];
             })
             ->all();
+
+        $ratings = $officialByActivity
+            ->filter(fn (TrsActivityeval $row): bool => $row->level_achieved !== null)
+            ->mapWithKeys(fn (TrsActivityeval $row): array => [(int) $row->activity_id => (string) $row->level_achieved])
+            ->all();
+
+        $objectiveAssessment = $this->objectiveAssessment ?? app(ObjectiveAssessmentService::class);
+        $statusLabel = $evaluation->status === 'finished' ? 'Finish' : 'Draft';
+        $gamoScores = [];
+
+        foreach ($objectives as $objective) {
+            $objectiveKey = strtoupper(trim((string) $objective->objective_id));
+            $activityIds = $objective->practices
+                ->flatMap(fn ($practice) => $practice->activities)
+                ->pluck('activity_id')
+                ->map(fn ($id): int => (int) $id)
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            $gamoRows = $officialByActivity->only($activityIds);
+            $filledCount = $gamoRows->filter(
+                fn (TrsActivityeval $row): bool => $row->level_achieved !== null
+                    || TrsActivityeval::extractNoteText($row->notes) !== null
+                    || trim((string) ($row->evidence ?? '')) !== ''
+            )->count();
+            $ratedCount = $gamoRows->whereNotNull('level_achieved')->count();
+            $metrics = $objectiveAssessment->calculateObjectiveAssessmentMetrics($objective, $gamoRows);
+
+            $gamoScores[$objectiveKey] = [
+                'objective_id' => $objectiveKey,
+                'status_label' => $statusLabel,
+                'filled_count' => $filledCount,
+                'rated_count' => $ratedCount,
+                'total_activities' => count($activityIds),
+                'has_progress' => $ratedCount > 0 || $filledCount > 0,
+                'level' => (int) $metrics['final_level'],
+                'value_label' => (string) $metrics['display_value_label'],
+                'rating_string' => (string) $metrics['rating_string'],
+            ];
+        }
+
+        return [
+            'notes' => $notes,
+            'ratings' => $ratings,
+            'gamo_scores' => $gamoScores,
+        ];
     }
 }

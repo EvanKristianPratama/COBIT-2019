@@ -491,6 +491,7 @@ class SelfAssessmentFlowTest extends TestCase
             ->assertSee('https:\/\/drive.example.test\/sop-alpha', false)
             ->assertSee('id="toggle-recap-auditee" checked', false)
             ->assertSee('Tampilkan versi auditee')
+            ->assertDontSee('id="toggle-recap-assessor"', false)
             ->assertSee('"rating_string":"2F"', false)
             ->assertSee('"rating_string":"2P"', false)
             ->assertSee('"value_label":"1.33"', false)
@@ -501,7 +502,7 @@ class SelfAssessmentFlowTest extends TestCase
         // Answers are suggestions only: nothing reaches the official evaluation until the Assessor saves.
         $this->assertDatabaseMissing('trs_activityeval', ['eval_id' => $evaluation->eval_id]);
 
-        // Each auditee only loads their own answers.
+        // Each auditee only loads their own answers, while Summary Result exposes read-only peer GAMO progress without leaking peer notes/evidence.
         $this->actingAs($auditeeA)
             ->getJson('/assessment/'.$evaluation->encrypted_id.'/self-assessment/load')
             ->assertOk()
@@ -509,6 +510,17 @@ class SelfAssessmentFlowTest extends TestCase
             ->assertJsonPath('data.activityData.101.evidence', "SOP Alpha\nDokumen Unsafe Link")
             ->assertJsonPath('data.activityData.101.notes', 'Catatan Alpha')
             ->assertJsonMissingPath('data.activityData.102');
+
+        $this->actingAs($auditeeA)
+            ->get('/assessment/'.$evaluation->encrypted_id.'/self-assessment')
+            ->assertOk()
+            ->assertSee('id="toggle-recap-other-auditees" checked', false)
+            ->assertSee('Tampilkan auditee lain')
+            ->assertSee('window.OTHER_AUDITEE_SUMMARY_ROWS =', false)
+            ->assertSee('"user_name":"Auditee.beta"', false)
+            ->assertDontSee('Kebijakan Beta')
+            ->assertDontSee('Catatan Beta')
+            ->assertDontSee('Catatan khusus APO12 tanpa rating');
 
         // A read-only auditee opening the official detail page never sees other auditees' answers.
         $this->actingAs($auditeeA)
@@ -557,19 +569,31 @@ class SelfAssessmentFlowTest extends TestCase
         $response = $this->actingAs($auditee)
             ->get('/assessment/'.$evaluation->encrypted_id.'/self-assessment')
             ->assertOk()
+            ->assertSee('Rating Auditor')
             ->assertSee('Notes Auditor')
+            ->assertSee('Hide Auditor')
+            ->assertSee('data-column-toggle="auditor"', false)
+            ->assertSee('id="toggle-auditor-column" checked', false)
             ->assertSee('Tambahkan evidence terkait pelaksanaan design factor.')
             ->assertSee('Lampirkan bukti manajemen risiko tahun berjalan.')
+            ->assertSee('id="toggle-recap-assessor" checked', false)
+            ->assertSee('Tampilkan nilai auditor')
+            ->assertSee('window.ASSESSOR_GAMO_SCORES =', false)
+            ->assertSee('"EDM01":{"objective_id":"EDM01","status_label":"Draft","filled_count":1,"rated_count":1,"total_activities":1,"has_progress":true,"level":1,"value_label":"1.33","rating_string":"2P"}', false)
+            ->assertDontSee('"BAI01":', false)
             ->assertDontSee('Catatan rahasia BAI01 yang tidak ditugaskan');
 
-        // Auditor notes are rendered in read-only cells, not as editable textareas or inputs.
+        // Auditor rating and notes are rendered in read-only cells, not as editable controls.
         $dom = new \DOMDocument();
         @$dom->loadHTML($response->getContent());
         $xpath = new \DOMXPath($dom);
 
-        $auditorCells = $xpath->query('//td[contains(concat(" ", normalize-space(@class), " "), " auditor-note-cell ")]');
-        $this->assertGreaterThanOrEqual(2, $auditorCells->length);
-        $this->assertSame(0, $xpath->query('//td[contains(@class, "auditor-note-cell")]//textarea | //td[contains(@class, "auditor-note-cell")]//input')->length);
+        $auditorNoteCells = $xpath->query('//td[contains(concat(" ", normalize-space(@class), " "), " auditor-note-cell ")]');
+        $auditorRatingCells = $xpath->query('//td[contains(concat(" ", normalize-space(@class), " "), " auditor-rating-cell ")]');
+        $this->assertGreaterThanOrEqual(2, $auditorNoteCells->length);
+        $this->assertGreaterThanOrEqual(2, $auditorRatingCells->length);
+        $this->assertSame(0, $xpath->query('//td[contains(@class, "auditor-column")]//textarea | //td[contains(@class, "auditor-column")]//input | //td[contains(@class, "auditor-column")]//select')->length);
+        $this->assertGreaterThanOrEqual(1, $xpath->query('//td[contains(@class, "auditor-rating-cell")]//span[contains(text(), "Partially")]')->length);
     }
 
     public function test_assessor_sets_auditees_per_gamo_from_user_checklist(): void

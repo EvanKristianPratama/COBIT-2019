@@ -247,6 +247,91 @@ class SelfAssessmentReviewService
     }
 
     /**
+     * Read-only per-GAMO summary rows of other auditees in the same evaluation for peer visibility in Summary Result.
+     * Excludes raw activity answers, notes, and evidence details.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function buildOtherAuditeeSummaryRows(MstEval $evaluation, User $currentUser): array
+    {
+        $assignments = SelfAssessmentAssignment::query()
+            ->where('eval_id', $evaluation->eval_id)
+            ->where('user_id', '!=', $currentUser->id)
+            ->with(['user:id,name', 'gamos', 'entries'])
+            ->orderBy('id')
+            ->get();
+
+        if ($assignments->isEmpty()) {
+            return [];
+        }
+
+        $assignedGamos = $assignments
+            ->flatMap(fn (SelfAssessmentAssignment $assignment): array => $assignment->objectiveIds())
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        if ($assignedGamos === []) {
+            return [];
+        }
+
+        $focusAreaId = (int) ($evaluation->focus_area_id ?: 1);
+        $objectivesById = MstObjective::query()
+            ->where('focus_area_id', $focusAreaId)
+            ->whereIn('objective_id', $assignedGamos)
+            ->with('practices.activities')
+            ->get()
+            ->keyBy(fn (MstObjective $objective): string => strtoupper(trim((string) $objective->objective_id)));
+
+        $activityIdsByObjective = [];
+        foreach ($objectivesById as $objectiveId => $objective) {
+            $activityIdsByObjective[$objectiveId] = $objective->practices
+                ->flatMap(fn ($practice) => $practice->activities)
+                ->pluck('activity_id')
+                ->map(fn ($id): int => (int) $id)
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        $objectiveAssessment = $this->objectiveAssessment ?? app(ObjectiveAssessmentService::class);
+        $rows = [];
+
+        foreach ($assignments->values() as $index => $assignment) {
+            $userName = $assignment->user?->name ?? 'Auditee';
+            $entriesByActivity = $assignment->entries->toBase()->keyBy('activity_id');
+
+            foreach ($assignment->objectiveIds() as $objectiveId) {
+                $objective = $objectivesById->get($objectiveId);
+                if (! $objective) {
+                    continue;
+                }
+
+                $scoreRow = $this->buildGamoScoreRow(
+                    $index,
+                    $userName,
+                    $assignment,
+                    $objective,
+                    $activityIdsByObjective[$objectiveId] ?? [],
+                    $entriesByActivity,
+                    $objectiveAssessment
+                );
+
+                $rows[] = [
+                    ...$scoreRow,
+                    'domain' => preg_replace('/\d+/', '', $objectiveId) ?: $objectiveId,
+                    'objective_id' => $objectiveId,
+                    'objective_name' => trim((string) ($objective->objective ?? $objectiveId), '" '),
+                ];
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
      * Compute per-GAMO COBIT capability metrics for one auditee assignment using official scoring rules.
      *
      * @param  list<int>  $activityIds
