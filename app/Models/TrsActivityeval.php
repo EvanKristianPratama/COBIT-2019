@@ -51,4 +51,26 @@ class TrsActivityeval extends Model
     {
         return $query->where('eval_id', $evalId);
     }
+
+    /**
+     * Normalize plain-text or legacy JSON-encoded assessor notes into readable text.
+     */
+    public static function extractNoteText(?string $rawNote): ?string
+    {
+        $trimmed = trim((string) ($rawNote ?? ''));
+        if ($trimmed === '') {
+            return null;
+        }
+
+        if (str_starts_with($trimmed, '{')) {
+            $decoded = json_decode($trimmed, true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                $extracted = trim((string) ($decoded['note'] ?? $decoded['notes'] ?? ''));
+
+                return $extracted !== '' ? $extracted : null;
+            }
+        }
+
+        return $trimmed;
+    }
 }

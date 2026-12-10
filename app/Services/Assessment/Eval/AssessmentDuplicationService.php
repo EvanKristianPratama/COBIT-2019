@@ -27,6 +27,12 @@ class AssessmentDuplicationService
             $copy->user_id = $user->id;
             $copy->tahun = $year;
             $copy->status = 'in_progress';
+            if (Schema::hasColumn('mst_eval', 'confirmation_status')) {
+                $copy->confirmation_status = MstEval::CONFIRMATION_NONE;
+            }
+            if (Schema::hasColumn('mst_eval', 'final_confirmed_at')) {
+                $copy->final_confirmed_at = null;
+            }
             $copy->save();
             $this->access->assign($user, $copy, $user);
 

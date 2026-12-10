@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Assessment\ActivityReportController;
+use App\Http\Controllers\Assessment\AssessmentConfirmationController;
 use App\Http\Controllers\Assessment\AssessmentEvalController;
 use App\Http\Controllers\Assessment\AssessmentListController;
 use App\Http\Controllers\Assessment\AssessmentReportController;
@@ -96,6 +97,18 @@ Route::middleware(['auth', 'approved.user', 'role_or_permission:admin|assessment
         ->name('assessment.self-assessment.evidence.update');
     Route::post('/assessment/{evalId}/evidence/suggest-gamo', [EvidenceController::class, 'suggestGamo'])
         ->name('assessment.evidence.suggest-gamo');
+
+    // Auditee Assessment Confirmation (Handshake) routes
+    Route::get('/assessment/{evalId}/confirmation', [AssessmentConfirmationController::class, 'show'])
+        ->name('assessment.confirmation.show');
+    Route::get('/assessment/{evalId}/confirmation/load', [AssessmentConfirmationController::class, 'load'])
+        ->name('assessment.confirmation.load');
+    Route::post('/assessment/{evalId}/confirmation/confirm', [AssessmentConfirmationController::class, 'confirm'])
+        ->name('assessment.confirmation.confirm');
+    Route::post('/assessment/{evalId}/confirmation/confirm-all', [AssessmentConfirmationController::class, 'confirmAll'])
+        ->name('assessment.confirmation.confirm-all');
+    Route::post('/assessment/{evalId}/confirmation/object', [AssessmentConfirmationController::class, 'object'])
+        ->name('assessment.confirmation.object');
 });
 
 // Master Evidence / Evidence Company read & contributor routes

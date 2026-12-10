@@ -2,7 +2,6 @@
 
 namespace App\Services\Assessment\SelfAssessment;
 
-use App\Models\MstActivities;
 use App\Models\MstEval;
 use App\Models\MstObjective;
 use App\Models\SelfAssessmentAssignment;
@@ -10,7 +9,9 @@ use App\Models\SelfAssessmentEntry;
 use App\Models\TrsActivityeval;
 use App\Models\User;
 use App\Services\Assessment\Eval\ActivityEvaluationService;
+use App\Services\Assessment\Evidence\AssessmentEvidenceService;
 use App\Services\Assessment\Scoring\CalculatedScoreService;
+use App\Services\Assessment\Scoring\ObjectiveAssessmentService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +20,9 @@ class SelfAssessmentReviewService
 {
     public function __construct(
         private readonly ActivityEvaluationService $activityEvaluationService,
-        private readonly CalculatedScoreService $calculatedScores
+        private readonly CalculatedScoreService $calculatedScores,
+        private readonly ?AssessmentEvidenceService $evidenceService = null,
+        private readonly ?ObjectiveAssessmentService $objectiveAssessment = null
     ) {
     }
 
@@ -93,11 +96,18 @@ class SelfAssessmentReviewService
             });
         }
 
+        $evidenceService = $this->evidenceService ?? app(AssessmentEvidenceService::class);
+        $rawEvidences = $evidenceService->getAvailableEvidencesForEvaluation($evaluation);
+        $evidences = $rawEvidences
+            ->map(fn ($evidence): array => $evidenceService->formatEvidencePayload($evidence))
+            ->values();
+
         return [
             'evaluation' => $evaluation,
             'assignments' => $assignments,
             'selectedAssignment' => $selectedAssignment,
             'comparisonGroups' => $comparisonGroups,
+            'evidences' => $evidences,
         ];
     }
 
@@ -109,7 +119,8 @@ class SelfAssessmentReviewService
      * @return array{
      *     auditees: list<array<string, mixed>>,
      *     answers: array<int, list<array<string, mixed>>>,
-     *     assigned_gamos: list<string>
+     *     assigned_gamos: list<string>,
+     *     gamo_scores: array<string, list<array<string, mixed>>>
      * }
      */
     public function buildAnswerBoard(MstEval $evaluation): array
@@ -121,7 +132,7 @@ class SelfAssessmentReviewService
             ->get();
 
         if ($assignments->isEmpty()) {
-            return ['auditees' => [], 'answers' => [], 'assigned_gamos' => []];
+            return ['auditees' => [], 'answers' => [], 'assigned_gamos' => [], 'gamo_scores' => []];
         }
 
         $assignedGamos = $assignments
@@ -131,24 +142,41 @@ class SelfAssessmentReviewService
             ->values()
             ->all();
 
-        $activityObjectiveMap = MstActivities::query()
-            ->join('mst_practice', 'mst_activities.practice_id', '=', 'mst_practice.practice_id')
-            ->whereIn('mst_practice.objective_id', $assignedGamos)
-            ->pluck('mst_practice.objective_id', 'mst_activities.activity_id')
-            ->map(fn ($objectiveId): string => strtoupper(trim((string) $objectiveId)));
+        $focusAreaId = (int) ($evaluation->focus_area_id ?: 1);
+        $objectivesById = MstObjective::query()
+            ->where('focus_area_id', $focusAreaId)
+            ->whereIn('objective_id', $assignedGamos)
+            ->with('practices.activities')
+            ->get()
+            ->keyBy(fn (MstObjective $objective): string => strtoupper(trim((string) $objective->objective_id)));
 
-        $activityTotals = $activityObjectiveMap->countBy();
+        $activityObjectiveMap = collect();
+        $activityIdsByObjective = [];
+        foreach ($objectivesById as $objectiveId => $objective) {
+            $ids = [];
+            foreach ($objective->practices as $practice) {
+                foreach ($practice->activities as $activity) {
+                    $activityId = (int) $activity->activity_id;
+                    $activityObjectiveMap->put($activityId, $objectiveId);
+                    $ids[$activityId] = true;
+                }
+            }
+            $activityIdsByObjective[$objectiveId] = array_keys($ids);
+        }
 
+        $objectiveAssessment = $this->objectiveAssessment ?? app(ObjectiveAssessmentService::class);
         $auditees = [];
         $answers = [];
+        $gamoScores = [];
 
         foreach ($assignments->values() as $index => $assignment) {
             $allowedObjectiveIds = $assignment->objectiveIds();
             $isSubmitted = $assignment->status === SelfAssessmentAssignment::STATUS_SUBMITTED;
+            $userName = $assignment->user?->name ?? 'Auditee';
             $ratedCount = 0;
 
             foreach ($assignment->entries as $entry) {
-                $objectiveId = $activityObjectiveMap->get($entry->activity_id);
+                $objectiveId = $activityObjectiveMap->get((int) $entry->activity_id);
                 if ($objectiveId === null || ! in_array($objectiveId, $allowedObjectiveIds, true)) {
                     continue;
                 }
@@ -166,7 +194,7 @@ class SelfAssessmentReviewService
                 $answers[(int) $entry->activity_id][] = [
                     'assignment_id' => (int) $assignment->id,
                     'auditee_index' => $index,
-                    'user_name' => $assignment->user?->name ?? 'Auditee',
+                    'user_name' => $userName,
                     'level' => $entry->level_achieved,
                     'level_class' => SelfAssessmentEntry::ratingCssClassFor($entry->level_achieved),
                     'evidence' => $evidenceNames,
@@ -176,7 +204,23 @@ class SelfAssessmentReviewService
                 ];
             }
 
-            $userName = $assignment->user?->name ?? 'Auditee';
+            $entriesByActivity = $assignment->entries->toBase()->keyBy('activity_id');
+            foreach ($allowedObjectiveIds as $objectiveId) {
+                $objective = $objectivesById->get($objectiveId);
+                if (! $objective) {
+                    continue;
+                }
+
+                $gamoScores[$objectiveId][] = $this->buildGamoScoreRow(
+                    $index,
+                    $userName,
+                    $assignment,
+                    $objective,
+                    $activityIdsByObjective[$objectiveId] ?? [],
+                    $entriesByActivity,
+                    $objectiveAssessment
+                );
+            }
 
             $auditees[] = [
                 'assignment_id' => (int) $assignment->id,
@@ -190,7 +234,7 @@ class SelfAssessmentReviewService
                 'submitted_at' => $assignment->submitted_at?->format('d M Y H:i'),
                 'rated_count' => $ratedCount,
                 'total_activities' => collect($allowedObjectiveIds)
-                    ->sum(fn (string $objectiveId): int => (int) ($activityTotals[$objectiveId] ?? 0)),
+                    ->sum(fn (string $objectiveId): int => count($activityIdsByObjective[$objectiveId] ?? [])),
             ];
         }
 
@@ -198,6 +242,48 @@ class SelfAssessmentReviewService
             'auditees' => $auditees,
             'answers' => $answers,
             'assigned_gamos' => $assignedGamos,
+            'gamo_scores' => $gamoScores,
+        ];
+    }
+
+    /**
+     * Compute per-GAMO COBIT capability metrics for one auditee assignment using official scoring rules.
+     *
+     * @param  list<int>  $activityIds
+     * @param  Collection<int|string, SelfAssessmentEntry>  $entriesByActivity
+     * @return array<string, mixed>
+     */
+    private function buildGamoScoreRow(
+        int $auditeeIndex,
+        string $userName,
+        SelfAssessmentAssignment $assignment,
+        MstObjective $objective,
+        array $activityIds,
+        Collection $entriesByActivity,
+        ObjectiveAssessmentService $objectiveAssessment
+    ): array {
+        $gamoEntries = $entriesByActivity->only($activityIds);
+        $filledCount = $gamoEntries->filter(
+            fn (SelfAssessmentEntry $entry): bool => $entry->level_achieved !== null
+                || $entry->normalizedEvidenceNames() !== []
+                || $entry->normalizedNotes() !== null
+        )->count();
+        $ratedCount = $gamoEntries->whereNotNull('level_achieved')->count();
+        $metrics = $objectiveAssessment->calculateObjectiveAssessmentMetrics($objective, $gamoEntries);
+
+        return [
+            'assignment_id' => (int) $assignment->id,
+            'auditee_index' => $auditeeIndex,
+            'user_name' => $userName,
+            'status_label' => $assignment->statusLabel(),
+            'submitted' => $assignment->status === SelfAssessmentAssignment::STATUS_SUBMITTED,
+            'filled_count' => $filledCount,
+            'rated_count' => $ratedCount,
+            'total_activities' => count($activityIds),
+            'has_progress' => $filledCount > 0,
+            'level' => (int) $metrics['final_level'],
+            'value_label' => (string) $metrics['display_value_label'],
+            'rating_string' => (string) $metrics['rating_string'],
         ];
     }
 

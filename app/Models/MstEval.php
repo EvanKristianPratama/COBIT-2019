@@ -14,6 +14,11 @@ class MstEval extends Model
 {
     use HasFactory, SoftDeletes;
 
+    public const CONFIRMATION_NONE = 'none';
+    public const CONFIRMATION_AWAITING = 'awaiting_confirmation';
+    public const CONFIRMATION_NEEDS_REVISION = 'needs_revision';
+    public const CONFIRMATION_FINAL = 'final_confirmed';
+
     protected $appends = ['encrypted_id'];
 
     protected $table = 'mst_eval';
@@ -26,6 +31,7 @@ class MstEval extends Model
 
     protected $casts = [
         'show_on_user_page' => 'boolean',
+        'final_confirmed_at' => 'datetime',
     ];
 
     protected $fillable = [
@@ -57,6 +63,11 @@ class MstEval extends Model
     public function selfAssessmentAssignments(): HasMany
     {
         return $this->hasMany(SelfAssessmentAssignment::class, 'eval_id', 'eval_id');
+    }
+
+    public function confirmations(): HasMany
+    {
+        return $this->hasMany(AssessmentConfirmation::class, 'eval_id', 'eval_id');
     }
 
     /**
@@ -105,5 +116,40 @@ class MstEval extends Model
     public function getEncryptedIdAttribute()
     {
         return bin2hex(Crypt::encryptString($this->eval_id));
+    }
+
+    public function isConfirmationOpen(): bool
+    {
+        return $this->status === 'finished'
+            && in_array((string) ($this->confirmation_status ?? self::CONFIRMATION_NONE), [
+                self::CONFIRMATION_AWAITING,
+                self::CONFIRMATION_NEEDS_REVISION,
+                self::CONFIRMATION_FINAL,
+            ], true);
+    }
+
+    public function isFinalConfirmed(): bool
+    {
+        return (string) ($this->confirmation_status ?? self::CONFIRMATION_NONE) === self::CONFIRMATION_FINAL;
+    }
+
+    public function confirmationStatusLabel(): string
+    {
+        return match ((string) ($this->confirmation_status ?? self::CONFIRMATION_NONE)) {
+            self::CONFIRMATION_FINAL => 'Final - Confirmed',
+            self::CONFIRMATION_NEEDS_REVISION => 'Ada Keberatan',
+            self::CONFIRMATION_AWAITING => 'Menunggu Konfirmasi',
+            default => $this->status === 'finished' ? 'Finish' : 'Draft',
+        };
+    }
+
+    public function confirmationStatusBadgeClass(): string
+    {
+        return match ((string) ($this->confirmation_status ?? self::CONFIRMATION_NONE)) {
+            self::CONFIRMATION_FINAL => 'bg-success',
+            self::CONFIRMATION_NEEDS_REVISION => 'bg-danger',
+            self::CONFIRMATION_AWAITING => 'bg-info text-dark',
+            default => $this->status === 'finished' ? 'bg-success' : 'bg-secondary',
+        };
     }
 }

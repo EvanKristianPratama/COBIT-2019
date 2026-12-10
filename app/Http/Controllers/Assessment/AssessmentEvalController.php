@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\AssessmentEval\CreateAssessmentRequest;
 use App\Http\Requests\AssessmentEval\SaveAssessmentRequest;
 use App\Services\Assessment\Access\AssessmentAccessService;
+use App\Services\Assessment\Confirmation\AssessmentConfirmationService;
 use App\Services\Assessment\Eval\AssessmentManagementService;
 use App\Services\Assessment\Eval\AssessmentDuplicationService;
 use App\Services\Assessment\Eval\EvaluationReadService;
@@ -20,7 +21,8 @@ class AssessmentEvalController extends Controller
         protected EvaluationReadService $evaluationReader,
         protected AssessmentManagementService $assessmentManagementService,
         protected AssessmentAccessService $assessmentAccessService,
-        protected SelfAssessmentReviewService $selfAssessmentReviewService
+        protected SelfAssessmentReviewService $selfAssessmentReviewService,
+        protected ?AssessmentConfirmationService $confirmationService = null
     ) {
     }
 
@@ -85,6 +87,9 @@ class AssessmentEvalController extends Controller
             // Auditee answers are visible to the Assessor only; read-only viewers never receive them.
             $data['auditeeBoard'] = $data['canManageAssessment']
                 ? $this->selfAssessmentReviewService->buildAnswerBoard($evaluation)
+                : null;
+            $data['confirmationBoard'] = $data['canManageAssessment']
+                ? ($this->confirmationService ?? app(AssessmentConfirmationService::class))->buildAssessorConfirmationBoard($evaluation)
                 : null;
 
             return view('assessment.assessmentDetail.index', $data);

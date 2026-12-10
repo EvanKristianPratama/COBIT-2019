@@ -14,6 +14,7 @@ use App\Models\TrsObjectiveScore;
 use App\Models\TrsScoping;
 use App\Models\User;
 use App\Services\Assessment\Access\AssessmentAccessService;
+use App\Services\Assessment\Confirmation\AssessmentConfirmationService;
 use App\Services\Assessment\Scope\AssessmentScopeService;
 use App\Support\Authorization\PermissionCatalog;
 use Illuminate\Database\Eloquent\Builder;
@@ -25,7 +26,8 @@ class AssessmentListService
 {
     public function __construct(
         private readonly AssessmentAccessService $assessmentAccessService,
-        private readonly AssessmentScopeService $assessmentScopeService
+        private readonly AssessmentScopeService $assessmentScopeService,
+        private readonly ?AssessmentConfirmationService $confirmationService = null
     ) {
     }
 
@@ -326,6 +328,9 @@ class AssessmentListService
             $assignment->setAttribute('total_activities_count', $totalActivities);
             $assignment->setAttribute('filled_activities_count', $filledActivities);
         }
+
+        ($this->confirmationService ?? app(AssessmentConfirmationService::class))
+            ->enrichAuditeeAssignmentConfirmationStats($user, $assignments);
 
         return $assignments;
     }

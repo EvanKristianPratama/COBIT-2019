@@ -173,11 +173,10 @@
                                                 {{ $self?->level_achieved ?: '-' }}
                                             </td>
                                             <td class="small">
-                                                @if($self && $self->evidence)
-                                                    <div class="text-dark" style="white-space: pre-line;">{{ $self->evidence }}</div>
-                                                @else
-                                                    <span class="text-muted">-</span>
-                                                @endif
+                                                @include('assessment.partials.evidence-link-list', [
+                                                    'items' => $self ? $self->normalizedEvidenceNames() : [],
+                                                    'listClass' => 'mb-0 ps-3',
+                                                ])
                                             </td>
                                             <td class="small">
                                                 @if($self && $self->notes)
@@ -209,6 +208,8 @@
         @endif
     @endif
 </div>
+
+@include('assessment.partials.evidence-detail-modal', ['modalEvidences' => $evidences ?? []])
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {

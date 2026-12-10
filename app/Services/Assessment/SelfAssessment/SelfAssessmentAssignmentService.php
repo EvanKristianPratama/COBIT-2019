@@ -11,6 +11,7 @@ use App\Models\TrsEvalDetail;
 use App\Models\TrsScoping;
 use App\Models\User;
 use App\Services\Assessment\Access\AssessmentAccessService;
+use App\Services\Assessment\Confirmation\AssessmentConfirmationService;
 use App\Services\Auth\UserOrganizationService;
 use App\Services\CobitRole\CobitRoleAccessService;
 use App\Support\Authorization\PermissionCatalog;
@@ -25,7 +26,8 @@ class SelfAssessmentAssignmentService
     public function __construct(
         private readonly AssessmentAccessService $assessmentAccessService,
         private readonly UserOrganizationService $userOrganizationService,
-        private readonly CobitRoleAccessService $cobitRoleAccess
+        private readonly CobitRoleAccessService $cobitRoleAccess,
+        private readonly ?AssessmentConfirmationService $confirmationService = null
     ) {
     }
 
@@ -435,6 +437,11 @@ class SelfAssessmentAssignmentService
                 }
             }
 
+            if ($evaluation->status === 'finished') {
+                ($this->confirmationService ?? app(AssessmentConfirmationService::class))
+                    ->openSessionOnFinish($evaluation);
+            }
+
             return ['added' => $added, 'removed' => $removed];
         });
     }
@@ -486,6 +493,11 @@ class SelfAssessmentAssignmentService
                 $assignment->gamos()->firstOrCreate([
                     'objective_id' => $objectiveId,
                 ]);
+            }
+
+            if ($evaluation->status === 'finished') {
+                ($this->confirmationService ?? app(AssessmentConfirmationService::class))
+                    ->openSessionOnFinish($evaluation);
             }
 
             return $assignment->fresh(['user', 'evaluation', 'gamos']);
@@ -584,5 +596,10 @@ class SelfAssessmentAssignmentService
         }
 
         $assignment->delete();
+
+        if ($evaluation && $evaluation->status === 'finished') {
+            ($this->confirmationService ?? app(AssessmentConfirmationService::class))
+                ->openSessionOnFinish($evaluation);
+        }
     }
 }

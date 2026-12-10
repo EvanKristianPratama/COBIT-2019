@@ -12,12 +12,19 @@
     @php
         $canManageAssessment = (bool) ($canManageAssessment ?? false);
         $isSelfAssessmentMode = (bool) ($isSelfAssessmentMode ?? false);
+        $isConfirmationMode = (bool) ($isConfirmationMode ?? false);
+        $isRestrictedAuditeeMode = $isSelfAssessmentMode || $isConfirmationMode;
         $selfAssignment = $selfAssessmentAssignment ?? null;
         $auditeeBoard = $auditeeBoard ?? null;
-        $showAuditeeAnswers = ! $isSelfAssessmentMode && $canManageAssessment && ! empty($auditeeBoard['auditees']);
+        $confirmationBoard = $confirmationBoard ?? null;
+        $confirmationRows = $isConfirmationMode ? ($confirmationRows ?? []) : [];
+        $confirmationSummary = $isConfirmationMode ? ($confirmationSummary ?? []) : [];
+        $confirmationByActivity = $confirmationBoard['by_activity'] ?? [];
+        $showAuditeeAnswers = ! $isRestrictedAuditeeMode && $canManageAssessment && (! empty($auditeeBoard['auditees']) || ! empty($confirmationBoard['is_active']));
         $auditeeAnswers = $showAuditeeAnswers ? ($auditeeBoard['answers'] ?? []) : [];
         $auditeeGamoSet = $showAuditeeAnswers ? array_flip($auditeeBoard['assigned_gamos'] ?? []) : [];
         $auditeeRatingLabels = ['F' => 'Fully', 'L' => 'Largely', 'P' => 'Partially', 'N' => 'None'];
+        $assessorActivityNotes = $isSelfAssessmentMode ? ($assessorActivityNotes ?? []) : [];
     @endphp
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
@@ -89,7 +96,14 @@
                     {{-- Right Side: Status Badge --}}
                     <div class="d-flex align-items-center gap-2 flex-wrap justify-content-end">
                         @include('assessment.partials.translate-toggle', ['buttonClass' => 'btn btn-light btn-sm fw-semibold'])
-                        @if ($isSelfAssessmentMode)
+                        @if ($isConfirmationMode)
+                            <span class="badge bg-warning text-dark px-3 py-2 rounded-pill fw-bold">
+                                <i class="fas fa-handshake me-1"></i>MODE KONFIRMASI PENILAIAN
+                            </span>
+                            <span id="confirmation-status-pill" class="badge {{ $confirmationSummary['confirmation_status_badge_class'] ?? 'bg-secondary' }} px-3 py-2 rounded-pill">
+                                {{ $confirmationSummary['confirmation_status_label'] ?? 'Menunggu Konfirmasi' }}
+                            </span>
+                        @elseif ($isSelfAssessmentMode)
                             <span class="badge bg-info text-dark px-3 py-2 rounded-pill fw-bold">
                                 <i class="fas fa-user-edit me-1"></i>MODE SELF-ASSESSMENT
                             </span>
@@ -105,6 +119,11 @@
                                     title="Review Self-Assessment Auditee">
                                     <i class="fas fa-user-check me-1"></i> Review Self-Assessment
                                 </a>
+                            @endif
+                            @if (method_exists($evaluation, 'isConfirmationOpen') && $evaluation->isConfirmationOpen())
+                                <span id="assessor-confirmation-pill" class="badge {{ $evaluation->confirmationStatusBadgeClass() }} px-3 py-2 rounded-pill">
+                                    {{ $evaluation->confirmationStatusLabel() }}
+                                </span>
                             @endif
                             <a href="{{ route('assessment.gamo.excel', ['evalId' => $evalId, 'scope_id' => $activeScope?->id]) }}"
                                 class="btn btn-light btn-sm fw-semibold" id="export-assessment-excel"
@@ -137,14 +156,14 @@
                 <div class="assessment-toolbar-anchor" id="assessment-toolbar-anchor">
                     <div class="domain-tabs-wrapper" id="assessment-toolbar">
                         <div class="domain-tabs" role="tablist">
-                            @unless ($isSelfAssessmentMode)
+                            @unless ($isRestrictedAuditeeMode)
                                 <a href="{{ route('assessment.evidence.index', $evalId) }}"
                                     class="domain-tab text-decoration-none d-flex align-items-center"
                                     style="background-color: #0f2b5c; color: #fff;">
                                     <i class="fas {{ $canManageAssessment ? 'fa-plus' : 'fa-folder-open' }} me-2"></i>Evidence
                                 </a>
                             @endunless
-                            @if (! $isSelfAssessmentMode && ($canManageAssessment ?? false) && $evaluation->status !== 'finished')
+                            @if (! $isRestrictedAuditeeMode && ($canManageAssessment ?? false) && $evaluation->status !== 'finished')
                                 <button type="button" class="d-flex align-items-center px-3 py-2 me-1 border-0 fw-bold"
                                     data-bs-toggle="modal" data-bs-target="#editScopeModal"
                                     style="background-color: #0f2b5c; color: #fff; border-radius: 10px; font-size: 0.9rem;">
@@ -167,7 +186,7 @@
                             <button type="button" class="domain-tab" data-domain="MEA">MEA</button>
                             <button type="button" class="domain-tab" data-domain="recap">Summary Result</button>
                             <button type="button" class="domain-tab" data-domain="diagram">Spider Web Diagram</button>
-                            @unless ($isSelfAssessmentMode)
+                            @unless ($isRestrictedAuditeeMode)
                                 <a href="{{ route('assessment.report', $evalId) }}"
                                     class="domain-tab text-decoration-none d-flex align-items-center"
                                     style="background-color: #0f2b5c; color: #fff;">
@@ -198,41 +217,111 @@
                                     @endif
                                 </div>
                             </div>
+                            @if (method_exists($evaluation, 'isConfirmationOpen') && $evaluation->isConfirmationOpen())
+                                <a href="{{ route('assessment.confirmation.show', $evaluation->encrypted_id) }}" class="btn btn-sm btn-success fw-semibold">
+                                    <i class="fas fa-handshake me-1"></i>Buka Sesi Konfirmasi Penilaian
+                                </a>
+                            @endif
                         </div>
                     </div>
                 @endif
 
-                @unless ($canManageAssessment)
+                @if ($isConfirmationMode)
+                    @php
+                        $confirmOpen = (bool) ($confirmationSummary['is_session_open'] ?? false);
+                        $confirmFinal = (bool) ($confirmationSummary['is_final_confirmed'] ?? false);
+                        $confirmRatedTotal = (int) ($confirmationSummary['rated_count'] ?? 0);
+                        $confirmDoneTotal = (int) ($confirmationSummary['confirmed_count'] ?? 0);
+                        $confirmObjectedTotal = (int) ($confirmationSummary['objected_count'] ?? 0);
+                    @endphp
+                    <div class="alert {{ $confirmFinal ? 'alert-success' : 'alert-primary' }} mt-3 mb-0" id="confirmation-banner" role="status">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                            <div>
+                                <div class="fw-semibold mb-1">
+                                    <i class="fas fa-handshake me-2"></i>Sesi Konfirmasi Penilaian Assessor (Handshake)
+                                </div>
+                                <div class="small">
+                                    Anda meninjau nilai resmi Assessor pada GAMO yang ditugaskan tanpa perlu mengisi rating ulang:
+                                    @foreach(($assignedGamoIds ?? []) as $assignedGamoId)
+                                        <span class="badge bg-primary me-1">{{ $assignedGamoId }}</span>
+                                    @endforeach
+                                    <div class="mt-2 d-flex flex-wrap align-items-center gap-2">
+                                        <span id="confirmation-progress-text">
+                                            Progres konfirmasi: <strong>{{ $confirmDoneTotal }} / {{ $confirmRatedTotal }}</strong> activity ternilai
+                                        </span>
+                                        <span class="badge bg-danger {{ $confirmObjectedTotal > 0 ? '' : 'd-none' }}" id="confirmation-objected-pill">
+                                            {{ $confirmObjectedTotal }} keberatan
+                                        </span>
+                                    </div>
+                                    @if ($confirmFinal)
+                                        <div class="mt-1 fw-semibold text-success">
+                                            Status sudah Final - Confirmed{{ !empty($confirmationSummary['final_confirmed_at']) ? ' pada '.$confirmationSummary['final_confirmed_at'] : '' }}.
+                                        </div>
+                                    @elseif (! $confirmOpen)
+                                        <div class="mt-1 text-danger fw-semibold">
+                                            Sesi konfirmasi belum dibuka. Tunggu Assessor menyelesaikan (Finish) penilaian terlebih dahulu.
+                                        </div>
+                                    @else
+                                        <div class="mt-1 text-muted">
+                                            Klik <strong>Confirm</strong> per activity atau <strong>Confirm All</strong> untuk menyetujui seluruh isian yang sudah dinilai Assessor, atau klik <strong>Keberatan</strong> untuk memberi catatan revisi.
+                                        </div>
+                                    @endif
+                                </div>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                                <a href="{{ $selfAssessmentWorkspaceUrl ?? route('assessment.self-assessment.show', $evaluation->encrypted_id) }}"
+                                    class="btn btn-sm btn-outline-secondary bg-white">
+                                    <i class="fas fa-user-edit me-1"></i>Lihat Self-Assessment
+                                </a>
+                                <button type="button" class="btn btn-sm btn-success fw-semibold"
+                                    id="btn-confirm-all-activities"
+                                    @disabled(! $confirmOpen || $confirmFinal || $confirmRatedTotal === 0)>
+                                    <i class="fas fa-check-double me-1"></i>Confirm All
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                @endif
+
+                @if (! $canManageAssessment && ! $isConfirmationMode)
                     <div class="alert alert-info mt-3 mb-0" role="status">
                         <i class="fas fa-eye me-2"></i>{{ $isSelfAssessmentMode ? 'Assessment sudah berstatus Finish. Isian Self-Assessment terkunci.' : 'Mode baca saja. Rating, evidence, dan catatan tidak dapat diubah.' }}
                     </div>
-                @endunless
+                @endif
 
                 @if ($showAuditeeAnswers)
-                    <section class="auditee-board card border shadow-sm mt-3" id="auditee-board" aria-labelledby="auditee-board-title">
+                    <section class="auditee-board card border-0 shadow-sm mt-3" id="auditee-board" aria-labelledby="auditee-board-title">
                         <div class="card-body py-3">
                             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                <h2 class="h6 fw-bold text-dark mb-0" id="auditee-board-title">
-                                    Jawaban Self-Assessment Auditee ({{ count($auditeeBoard['auditees']) }})
+                                <h2 class="h6 fw-bold text-primary mb-0" id="auditee-board-title">
+                                    <i class="fas fa-users me-2"></i>Jawaban Self-Assessment Auditee
+                                    <span class="badge bg-primary-subtle text-primary border ms-1">{{ count($auditeeBoard['auditees'] ?? []) }} auditee</span>
+                                    @if (! empty($confirmationBoard['is_active']))
+                                        <span class="badge {{ $confirmationBoard['status_badge_class'] }} ms-1">{{ $confirmationBoard['status_label'] }}</span>
+                                    @endif
                                 </h2>
                                 <div class="d-flex gap-2 flex-wrap align-items-center">
                                     <div class="form-check form-switch m-0">
-                                        <input class="form-check-input" type="checkbox" role="switch" id="toggle-auditee-column" checked>
+                                        <input class="form-check-input" type="checkbox" role="switch" id="toggle-auditee-column">
                                         <label class="form-check-label small" for="toggle-auditee-column">Tampilkan kolom auditee</label>
                                     </div>
-                                    <a href="{{ route('assessment.self-assessment.review', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-secondary">
-                                        Review per Auditee
+                                    <a href="{{ route('assessment.self-assessment.review', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-primary">
+                                        <i class="fas fa-user-check me-1"></i>Review per Auditee
                                     </a>
                                     <a href="{{ route('assessment.assignments.index') }}" class="btn btn-sm btn-outline-secondary">
-                                        Kelola Penugasan
+                                        <i class="fas fa-user-plus me-1"></i>Kelola Penugasan
                                     </a>
-                                    <button type="button" class="btn btn-sm btn-outline-secondary" id="auditee-board-toggle"
+                                    <button type="button" class="btn btn-sm btn-light border" id="auditee-board-toggle"
                                         aria-expanded="true" aria-controls="auditee-board-body">
-                                        Sembunyikan
+                                        <i class="fas fa-chevron-up me-1" aria-hidden="true"></i><span>Sembunyikan</span>
                                     </button>
                                 </div>
                             </div>
-                            <div class="collapse show mt-3" id="auditee-board-body">
+                            <div class="collapse show" id="auditee-board-body">
+                            <p class="small text-muted mt-2 mb-2">
+                                Jawaban auditee bersifat masukan gabungan. Lihat seluruh jawaban di kolom <strong>Jawaban Auditee</strong> pada tiap activity,
+                                klik nama evidence atau tombol <strong>Lihat</strong> untuk membuka detail &amp; pratinjau dokumen, lalu klik <strong>Pakai</strong> untuk menyalin ke form resmi sebelum klik <strong>Save</strong>.
+                            </p>
                             <div class="table-responsive" tabindex="0" role="region" aria-labelledby="auditee-board-title">
                                 <table class="table table-sm align-middle mb-0 auditee-board-table">
                                     <thead>
@@ -241,37 +330,64 @@
                                             <th scope="col">GAMO Ditugaskan</th>
                                             <th scope="col" style="width: 220px;">Progres Rating</th>
                                             <th scope="col" style="width: 170px;">Status</th>
+                                            @if (! empty($confirmationBoard['is_active']))
+                                                <th scope="col" style="width: 220px;">Konfirmasi Penilaian</th>
+                                            @endif
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        @foreach ($auditeeBoard['auditees'] as $auditee)
+                                        @php
+                                            $confirmByAssignment = collect($confirmationBoard['auditees'] ?? [])->keyBy('assignment_id');
+                                        @endphp
+                                        @foreach (($auditeeBoard['auditees'] ?? []) as $auditee)
                                             @php
                                                 $auditeeTotal = max(0, (int) $auditee['total_activities']);
                                                 $auditeePercent = $auditeeTotal > 0 ? (int) round(($auditee['rated_count'] / $auditeeTotal) * 100) : 0;
+                                                $auditeeConfirm = $confirmByAssignment->get($auditee['assignment_id']);
                                             @endphp
                                             <tr>
                                                 <td>
-                                                    <div class="fw-semibold">{{ $auditee['name'] }}</div>
-                                                    <div class="small text-muted">{{ $auditee['email'] }}</div>
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <span class="auditee-avatar auditee-color-{{ $auditee['auditee_index'] % 6 }}" aria-hidden="true">{{ $auditee['initials'] }}</span>
+                                                        <div>
+                                                            <div class="fw-semibold">{{ $auditee['name'] }}</div>
+                                                            <div class="small text-muted">{{ $auditee['email'] }}</div>
+                                                        </div>
+                                                    </div>
                                                 </td>
                                                 <td>
                                                     @foreach ($auditee['objective_ids'] as $auditeeGamo)
-                                                        <span class="badge bg-light text-dark border me-1 mb-1">{{ $auditeeGamo }}</span>
+                                                        <span class="badge bg-light text-primary border me-1 mb-1">{{ $auditeeGamo }}</span>
                                                     @endforeach
                                                 </td>
                                                 <td>
                                                     <div class="small mb-1">{{ $auditee['rated_count'] }} / {{ $auditeeTotal }} activity</div>
                                                     <div class="progress" style="height: 6px;" role="progressbar" aria-label="Progres rating {{ $auditee['name'] }}"
                                                         aria-valuenow="{{ $auditeePercent }}" aria-valuemin="0" aria-valuemax="100">
-                                                        <div class="progress-bar bg-secondary" style="width: {{ $auditeePercent }}%;"></div>
+                                                        <div class="progress-bar" style="width: {{ $auditeePercent }}%;"></div>
                                                     </div>
                                                 </td>
                                                 <td>
-                                                    <span class="badge bg-light text-dark border">{{ $auditee['status_label'] }}</span>
+                                                    <span class="badge {{ $auditee['status_badge_class'] }}">{{ $auditee['status_label'] }}</span>
                                                     @if ($auditee['submitted_at'])
                                                         <div class="small text-muted mt-1">Dikirim {{ $auditee['submitted_at'] }}</div>
                                                     @endif
                                                 </td>
+                                                @if (! empty($confirmationBoard['is_active']))
+                                                    <td>
+                                                        @if ($auditeeConfirm)
+                                                            <span class="badge {{ $auditeeConfirm['status_badge_class'] }}">{{ $auditeeConfirm['status_label'] }}</span>
+                                                            <div class="small text-muted mt-1">
+                                                                {{ $auditeeConfirm['confirmed_count'] }}/{{ $auditeeConfirm['rated_count'] }} dikonfirmasi
+                                                                @if ($auditeeConfirm['objected_count'] > 0)
+                                                                    · <span class="text-danger fw-semibold">{{ $auditeeConfirm['objected_count'] }} keberatan</span>
+                                                                @endif
+                                                            </div>
+                                                        @else
+                                                            <span class="text-muted small">-</span>
+                                                        @endif
+                                                    </td>
+                                                @endif
                                             </tr>
                                         @endforeach
                                     </tbody>
@@ -329,10 +445,19 @@
         <div class="row" id="recap-standalone-row" style="display: none;">
             <div class="col-12">
                 <div class="recap-standalone-wrapper" id="recap-standalone-wrapper">
-                    <div class="recap-standalone-header">
+                    <div class="recap-standalone-header d-flex justify-content-between align-items-center flex-wrap gap-2">
                         <div>
-                            <h5 class="recap-title">Assessment Recapitulation Result</h5>
+                            <h5 class="recap-title mb-0">Assessment Recapitulation Result</h5>
+                            @if ($showAuditeeAnswers)
+                                <div class="small text-muted d-none mt-1" id="recap-auditee-summary"></div>
+                            @endif
                         </div>
+                        @if ($showAuditeeAnswers)
+                            <div class="form-check form-switch m-0">
+                                <input class="form-check-input" type="checkbox" role="switch" id="toggle-recap-auditee" checked>
+                                <label class="form-check-label small fw-semibold" for="toggle-recap-auditee">Tampilkan versi auditee</label>
+                            </div>
+                        @endif
                     </div>
                     <div id="recap-standalone-body"></div>
                 </div>
@@ -810,7 +935,7 @@
         @endif
 
         {{-- Ensure SweetAlert2 is loaded --}}
-        <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
         {{-- Objectives Cards --}}
         @php
@@ -941,6 +1066,14 @@
                                             Level <span class="level-number">1</span>
                                         </span>
                                     </div>
+                                    @if ($isConfirmationMode)
+                                        <button type="button"
+                                            class="btn btn-sm btn-success mt-2 btn-confirm-gamo"
+                                            data-objective-id="{{ $objective->objective_id }}"
+                                            @disabled(! ($confirmationSummary['is_session_open'] ?? false) || ($confirmationSummary['is_final_confirmed'] ?? false))>
+                                            <i class="fas fa-check-double me-1"></i>Confirm {{ $objective->objective_id }}
+                                        </button>
+                                    @endif
                                 </div>
                             </div>
                             @if ($objective->objective_description || $objective->objective_purpose)
@@ -1103,10 +1236,10 @@
                                                         data-column-toggle="auditee"
                                                         data-objective-id="{{ $objective->objective_id }}"
                                                         data-level="{{ $level }}"
-                                                        aria-pressed="true"
-                                                        title="Hide auditee">
-                                                        <i class="fas fa-eye"></i>
-                                                        <span class="column-toggle-text">Hide Auditee</span>
+                                                        aria-pressed="false"
+                                                        title="Show auditee">
+                                                        <i class="fas fa-eye-slash"></i>
+                                                        <span class="column-toggle-text">Show Auditee</span>
                                                     </button>
                                                 @endif
                                                 <button class="btn btn-sm level-toggle-btn toggle-level-details"
@@ -1127,7 +1260,7 @@
 
                                             {{-- Activities Assessment for this level --}}
                                             <div class="table-responsive">
-                                                <table class="table table-sm table-bordered align-middle assessment-table">
+                                                <table class="table table-sm table-bordered align-middle assessment-table {{ $showAuditeeAnswers ? 'auditee-hidden' : '' }}">
                                                     <thead>
                                                         <tr>
                                                             <th class="text-center" style="width: 55px;">No</th>
@@ -1136,7 +1269,7 @@
                                                             <th style="width: 380px;">Activity</th>
                                                             <th style="width: 165px; min-width: 130px;">Rating</th>
                                                             @if ($showAuditeeAnswers)
-                                                                <th class="auditee-answer-column p-0 align-bottom" style="width: 620px; min-width: 580px;">
+                                                                <th class="auditee-answer-column p-0 align-bottom" style="width: 640px; min-width: 600px;">
                                                                     <div class="text-center py-1" style="border-bottom: 1px solid #d5dcf3;">Jawaban Auditee</div>
                                                                     <div class="auditee-subgrid auditee-subgrid-head">
                                                                         <div>Auditee</div>
@@ -1151,6 +1284,11 @@
                                                                 style="width: 280px; min-width: 220px;">Reference</th>
                                                             <th style="width: 260px;">Evidence</th>
                                                             <th style="width: 340px; min-width: 300px;">Notes</th>
+                                                            @if ($isSelfAssessmentMode)
+                                                                <th class="auditor-note-column" style="width: 300px; min-width: 240px;">Notes Auditor</th>
+                                                            @elseif ($isConfirmationMode)
+                                                                <th class="confirmation-column" style="width: 340px; min-width: 280px;">Konfirmasi Auditee</th>
+                                                            @endif
                                                         </tr>
                                                     </thead>
                                                     <tbody>
@@ -1216,17 +1354,22 @@
                                                                     @if ($showAuditeeAnswers)
                                                                         @php
                                                                             $activityAnswers = $auditeeAnswers[$activity->activity_id] ?? [];
+                                                                            $activityConfirmations = $confirmationByActivity[$activity->activity_id] ?? [];
                                                                         @endphp
                                                                         <td class="auditee-answer-column auditee-answer-cell p-0">
-                                                                            @if ($activityAnswers === [])
+                                                                            @if ($activityAnswers === [] && $activityConfirmations === [])
                                                                                 <div class="p-2 text-muted small">
                                                                                     {{ isset($auditeeGamoSet[strtoupper((string) $objective->objective_id)]) ? 'Belum ada jawaban' : '-' }}
                                                                                 </div>
                                                                             @else
                                                                                 <div class="auditee-answer-cell-wrap">
                                                                                 @foreach ($activityAnswers as $answer)
+                                                                                    @php
+                                                                                        $evItems = $answer['evidence'] !== [] ? array_values($answer['evidence']) : [null];
+                                                                                        $evRowSpan = count($evItems);
+                                                                                    @endphp
                                                                                     <div class="auditee-answer auditee-subgrid">
-                                                                                        <div class="auditee-subcell">
+                                                                                        <div class="auditee-subcell" style="grid-column: 1; grid-row: 1 / span {{ $evRowSpan }};">
                                                                                             <div class="fw-semibold text-truncate" title="{{ $answer['user_name'] }}">{{ $answer['user_name'] }}</div>
                                                                                             @unless ($answer['submitted'])
                                                                                                 <div class="text-muted" style="font-size: 0.7rem;">Draft</div>
@@ -1236,32 +1379,59 @@
                                                                                             @endif
                                                                                         </div>
                                                                                         <div class="auditee-subcell text-center fw-bold auditee-rating-cell {{ $answer['level_class'] ?? '' }}"
+                                                                                            style="grid-column: 2; grid-row: 1 / span {{ $evRowSpan }};"
                                                                                             title="{{ $auditeeRatingLabels[$answer['level']] ?? 'Belum dirating' }}">{{ $answer['level'] ?? '-' }}</div>
-                                                                                        <div class="auditee-subcell">
-                                                                                            @if ($answer['evidence'] !== [])
-                                                                                                <ul class="mb-0 ps-3 auditee-subevidence-list">
-                                                                                                    @foreach ($answer['evidence'] as $answerEvidence)
-                                                                                                        <li>{{ $answerEvidence }}</li>
-                                                                                                    @endforeach
-                                                                                                </ul>
-                                                                                            @else
-                                                                                                <span class="text-muted">-</span>
-                                                                                            @endif
-                                                                                        </div>
-                                                                                        <div class="auditee-subcell" style="white-space: pre-wrap;">{{ ! empty($answer['notes']) ? $answer['notes'] : '-' }}</div>
-                                                                                        <div class="auditee-subcell text-center">
-                                                                                            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 auditee-apply-btn"
-                                                                                                data-activity-id="{{ $activity->activity_id }}"
-                                                                                                data-rating="{{ $answer['level'] ?? '' }}"
-                                                                                                data-user-name="{{ $answer['user_name'] }}"
-                                                                                                data-evidence="{{ json_encode($answer['evidence']) }}"
-                                                                                                data-notes="{{ $answer['notes'] ?? '' }}"
-                                                                                                title="Salin jawaban {{ $answer['user_name'] }} ke form">
-                                                                                                Pakai
-                                                                                            </button>
-                                                                                        </div>
+                                                                                        <div class="auditee-subcell" style="grid-column: 4; grid-row: 1 / span {{ $evRowSpan }}; white-space: pre-wrap;">{{ ! empty($answer['notes']) ? $answer['notes'] : '-' }}</div>
+                                                                                        @foreach ($evItems as $evIdx => $evTitle)
+                                                                                            @php
+                                                                                                $evGridRow = $evIdx + 1;
+                                                                                                $rowSepClass = $evIdx > 0 ? 'auditee-subrow-sep' : '';
+                                                                                            @endphp
+                                                                                            <div class="auditee-subcell {{ $rowSepClass }}" style="grid-column: 3; grid-row: {{ $evGridRow }};">
+                                                                                                @if ($evTitle !== null)
+                                                                                                    @include('assessment.partials.evidence-link-item', ['item' => $evTitle])
+                                                                                                @else
+                                                                                                    <span class="text-muted">-</span>
+                                                                                                @endif
+                                                                                            </div>
+                                                                                            <div class="auditee-subcell text-center {{ $rowSepClass }}" style="grid-column: 5; grid-row: {{ $evGridRow }};">
+                                                                                                <div class="d-inline-flex gap-1 align-items-center justify-content-center flex-wrap">
+                                                                                                    @if ($evTitle !== null)
+                                                                                                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 auditee-view-btn evidence-detail-trigger"
+                                                                                                            data-evidence-title="{{ $evTitle }}"
+                                                                                                            title="Lihat detail evidence: {{ $evTitle }}">
+                                                                                                            Lihat
+                                                                                                        </button>
+                                                                                                    @endif
+                                                                                                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 auditee-apply-btn"
+                                                                                                        data-activity-id="{{ $activity->activity_id }}"
+                                                                                                        data-rating="{{ $answer['level'] ?? '' }}"
+                                                                                                        data-user-name="{{ $answer['user_name'] }}"
+                                                                                                        data-evidence="{{ json_encode($evTitle !== null ? [$evTitle] : []) }}"
+                                                                                                        data-evidence-title="{{ $evTitle ?? '' }}"
+                                                                                                        data-notes="{{ $answer['notes'] ?? '' }}"
+                                                                                                        title="{{ $evTitle !== null ? 'Salin rating, evidence '.$evTitle.', & notes ke form' : 'Salin jawaban '.$answer['user_name'].' ke form' }}">
+                                                                                                        Pakai
+                                                                                                    </button>
+                                                                                                </div>
+                                                                                            </div>
+                                                                                        @endforeach
                                                                                     </div>
                                                                                 @endforeach
+                                                                                @if ($activityConfirmations !== [])
+                                                                                    <div class="auditee-confirmation-strip p-2 border-top bg-light">
+                                                                                        <div class="fw-semibold small text-dark mb-1">Status Konfirmasi:</div>
+                                                                                        @foreach ($activityConfirmations as $confirmItem)
+                                                                                            <div class="small mb-1">
+                                                                                                <span class="fw-semibold">{{ $confirmItem['user_name'] }}</span>:
+                                                                                                <span class="badge {{ $confirmItem['status_badge_class'] }}">{{ $confirmItem['status_label'] }}</span>
+                                                                                                @if (! empty($confirmItem['objection_note']))
+                                                                                                    <div class="text-danger mt-1" style="white-space: pre-wrap;">Keberatan: {{ $confirmItem['objection_note'] }}</div>
+                                                                                                @endif
+                                                                                            </div>
+                                                                                        @endforeach
+                                                                                    </div>
+                                                                                @endif
                                                                                 </div>
                                                                             @endif
                                                                         </td>
@@ -1337,13 +1507,76 @@
                                                                             <div class="activity-note-display" data-activity-id="{{ $activity->activity_id }}" style="white-space: pre-wrap;">—</div>
                                                                         @endunless
                                                                     </td>
+                                                                    @if ($isSelfAssessmentMode)
+                                                                        @php
+                                                                            $auditorNote = $assessorActivityNotes[$activity->activity_id] ?? null;
+                                                                        @endphp
+                                                                        <td class="auditor-note-column auditor-note-cell">
+                                                                            @if ($auditorNote !== null && $auditorNote !== '')
+                                                                                <div class="auditor-note-text">{{ $auditorNote }}</div>
+                                                                            @else
+                                                                                <span class="text-muted small">-</span>
+                                                                            @endif
+                                                                        </td>
+                                                                    @elseif ($isConfirmationMode)
+                                                                        @php
+                                                                            $confirmRow = $confirmationRows[$activity->activity_id] ?? [
+                                                                                'is_rated' => false,
+                                                                                'status' => 'pending',
+                                                                                'status_label' => 'Pending',
+                                                                                'status_badge_class' => 'bg-secondary',
+                                                                                'objection_note' => null,
+                                                                                'confirmed_at' => null,
+                                                                                'can_confirm' => false,
+                                                                                'can_object' => false,
+                                                                            ];
+                                                                        @endphp
+                                                                        <td class="confirmation-column confirmation-cell" data-activity-id="{{ $activity->activity_id }}">
+                                                                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                                                                <div>
+                                                                                    <span class="badge {{ $confirmRow['status_badge_class'] }} confirmation-row-badge">{{ $confirmRow['status_label'] }}</span>
+                                                                                    @if (! empty($confirmRow['confirmed_at']))
+                                                                                        <div class="text-muted confirmation-row-time" style="font-size: 0.72rem;">{{ $confirmRow['confirmed_at'] }}</div>
+                                                                                    @endif
+                                                                                </div>
+                                                                                <div class="d-inline-flex gap-1 flex-wrap">
+                                                                                    <button type="button"
+                                                                                        class="btn btn-sm py-0 px-2 {{ $confirmRow['status'] === 'confirmed' ? 'btn-success' : 'btn-outline-success' }} btn-confirm-activity"
+                                                                                        data-activity-id="{{ $activity->activity_id }}"
+                                                                                        @disabled(! $confirmRow['can_confirm'])>
+                                                                                        Confirm
+                                                                                    </button>
+                                                                                    <button type="button"
+                                                                                        class="btn btn-sm py-0 px-2 {{ $confirmRow['status'] === 'objected' ? 'btn-danger' : 'btn-outline-danger' }} btn-toggle-objection"
+                                                                                        data-activity-id="{{ $activity->activity_id }}"
+                                                                                        @disabled(! $confirmRow['can_object'])>
+                                                                                        Keberatan
+                                                                                    </button>
+                                                                                </div>
+                                                                            </div>
+                                                                            @if (! $confirmRow['is_rated'])
+                                                                                <div class="small text-muted confirmation-unrated-hint">Belum dinilai Assessor</div>
+                                                                            @endif
+                                                                            <div class="confirmation-objection-preview small text-danger {{ ! empty($confirmRow['objection_note']) ? '' : 'd-none' }}" style="white-space: pre-wrap;">{{ ! empty($confirmRow['objection_note']) ? 'Keberatan: '.$confirmRow['objection_note'] : '' }}</div>
+                                                                            <div class="confirmation-objection-form mt-2 d-none">
+                                                                                <textarea class="form-control form-control-sm confirmation-objection-input"
+                                                                                    data-activity-id="{{ $activity->activity_id }}"
+                                                                                    rows="2"
+                                                                                    placeholder="Tulis alasan keberatan atau revisi yang diminta...">{{ $confirmRow['objection_note'] ?? '' }}</textarea>
+                                                                                <div class="d-flex justify-content-end gap-1 mt-1">
+                                                                                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 btn-cancel-objection" data-activity-id="{{ $activity->activity_id }}">Batal</button>
+                                                                                    <button type="button" class="btn btn-danger btn-sm py-0 px-2 btn-submit-objection" data-activity-id="{{ $activity->activity_id }}">Kirim Keberatan</button>
+                                                                                </div>
+                                                                            </div>
+                                                                        </td>
+                                                                    @endif
                                                                 </tr>
                                                                 @php $activityCounter++; @endphp
                                                             @endforeach
                                                         @endforeach
                                                         @if ($activityCounter === 1)
                                                             <tr>
-                                                                <td colspan="{{ $showAuditeeAnswers ? 9 : 8 }}" class="text-center text-muted py-4">
+                                                                <td colspan="{{ ($showAuditeeAnswers || $isSelfAssessmentMode || $isConfirmationMode) ? 9 : 8 }}" class="text-center text-muted py-4">
                                                                     <i class="fas fa-info-circle me-2"></i>
                                                                     No practices with Level {{ $level }} activities
                                                                     found for assessment.
@@ -1717,16 +1950,44 @@
         </a>
     </div>
 
+    @if ($showAuditeeAnswers)
+        <div class="modal fade" id="auditeeApplyConfirmModal" tabindex="-1" aria-labelledby="auditeeApplyConfirmTitle" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow">
+                    <div class="modal-header bg-light border-bottom">
+                        <h5 class="modal-title fw-bold text-dark mb-0" id="auditeeApplyConfirmTitle">Konfirmasi Pakai Jawaban Auditee</h5>
+                        <button type="button" class="btn-close" id="auditeeApplyCloseBtn" aria-label="Tutup"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="mb-2 text-dark small" id="auditeeApplyConfirmPrompt">Yakin mau pakai evidence dan rating ini?</p>
+                        <div class="p-2 rounded bg-light border small text-dark d-none" id="auditeeApplyConfirmSummary"></div>
+                    </div>
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="btn btn-outline-secondary btn-sm px-3" id="auditeeApplyCancelBtn">Batal</button>
+                        <button type="button" class="btn btn-primary btn-sm px-3" id="auditeeApplyConfirmBtn">Ya, Pakai</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    @include('assessment.partials.evidence-detail-modal')
+
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script>
         // Server-provided manage flag to control editable UI state
         window.CAN_MANAGE_ASSESSMENT = {{ $canManageAssessment ? 'true' : 'false' }};
         window.IS_SELF_ASSESSMENT_MODE = {{ $isSelfAssessmentMode ? 'true' : 'false' }};
+        window.IS_CONFIRMATION_MODE = {{ $isConfirmationMode ? 'true' : 'false' }};
         window.HAS_AUDITEE_ANSWERS = {{ $showAuditeeAnswers ? 'true' : 'false' }};
+        window.AUDITEE_GAMO_SCORES = @json($showAuditeeAnswers ? ($auditeeBoard['gamo_scores'] ?? []) : []);
         window.ASSESSMENT_SAVE_URL = @json($assessmentSaveUrl ?? route('assessment.save', $evalId));
         window.ASSESSMENT_LOAD_URL = @json($assessmentLoadUrl ?? route('assessment.load', $evalId));
         window.SELF_ASSESSMENT_SUBMIT_URL = @json($selfAssessmentSubmitUrl ?? null);
+        window.CONFIRMATION_CONFIRM_URL = @json($confirmationConfirmUrl ?? null);
+        window.CONFIRMATION_CONFIRM_ALL_URL = @json($confirmationConfirmAllUrl ?? null);
+        window.CONFIRMATION_OBJECT_URL = @json($confirmationObjectUrl ?? null);
         window.SELF_ASSESSMENT_EVIDENCE_STORE_URL = @json($selfAssessmentEvidenceStoreUrl ?? null);
         window.ASSESSMENT_EVIDENCE_STORE_URL = @json($assessmentEvidenceStoreUrl ?? route('assessment.evidence.store', $evalId));
         window.EVIDENCE_SUGGEST_URL = @json($evidenceSuggestUrl ?? route('assessment.evidence.suggest-gamo', $evalId));
@@ -1816,6 +2077,10 @@
                 this.currentEvidenceModalExistingValues = [];
                 this.evidenceModalData = Array.isArray(window.SERVER_EVIDENCES) ? window.SERVER_EVIDENCES : [];
                 this.objectiveDisplayMetrics = {};
+                this.assessmentLoaded = false;
+                this.isSaving = false;
+                this.lastSavedSnapshot = null;
+                this.autosaveTimerId = null;
 
                 // Modal Pagination
                 this.evidenceModalPagination = {
@@ -1914,6 +2179,9 @@
                     if (window.HAS_AUDITEE_ANSWERS) {
                         this.setupAuditeeAnswers();
                     }
+                    if (window.IS_CONFIRMATION_MODE) {
+                        this.setupConfirmationActions();
+                    }
                     this.updateLoadingProgress('Initializing states...', 60);
 
                     this.initializeDefaultStates();
@@ -1922,6 +2190,7 @@
                     this.setupFinishUnlockButtons();
                     this.checkInitialStatus();
                     this.setupSaveLoadButtons();
+                    this.setupAutosave();
                     this.setupExcelExport();
                     this.setupDomainOverviewAccordion();
                     this.setupPracticeSummaryAccordions();
@@ -3373,6 +3642,13 @@
                         const isHidden = table.classList.toggle(hiddenClass);
                         this.syncColumnToggleButton(button, columnKey, isHidden);
                         this.syncResizedTableWidth(table);
+                        if (columnKey === 'auditee') {
+                            const switchEl = document.getElementById('toggle-auditee-column');
+                            if (switchEl) {
+                                switchEl.checked = Array.from(document.querySelectorAll('.assessment-table'))
+                                    .some((tbl) => !tbl.classList.contains('auditee-hidden'));
+                            }
+                        }
                     });
                 });
             }
@@ -3534,25 +3810,50 @@
                 });
             }
 
-            async saveAssessment(submitSelfAssessment = false) {
-                if (!this.canManageAssessment) return;
-                this.showLoading(submitSelfAssessment ? 'Submitting self-assessment...' : 'Collecting assessment data...', 0);
+            buildAssessmentPayload() {
+                const fieldPayload = this.collectFieldData();
+
+                return {
+                    assessmentData: this.levelScores,
+                    notes: fieldPayload.notes,
+                    evidence: fieldPayload.evidence,
+                    evidenceNames: fieldPayload.evidenceNames
+                };
+            }
+
+            setupAutosave() {
+                if (!this.canManageAssessment || this.autosaveTimerId) {
+                    return;
+                }
+
+                this.autosaveTimerId = window.setInterval(() => {
+                    if (!this.canManageAssessment || !this.assessmentLoaded || this.status === 'finished' || this.isSaving) {
+                        return;
+                    }
+                    const currentSnapshot = JSON.stringify(this.buildAssessmentPayload());
+                    if (currentSnapshot === this.lastSavedSnapshot) {
+                        return;
+                    }
+                    this.saveAssessment(false, { silent: true });
+                }, 30000);
+            }
+
+            async saveAssessment(submitSelfAssessment = false, { silent = false } = {}) {
+                if (!this.canManageAssessment || this.status === 'finished' || this.isSaving) return;
+
+                const serialized = JSON.stringify(this.buildAssessmentPayload());
+                this.isSaving = true;
+
+                if (!silent) {
+                    this.showLoading(submitSelfAssessment ? 'Submitting self-assessment...' : 'Collecting assessment data...', 0);
+                }
 
                 try {
-                    await new Promise(resolve => setTimeout(resolve, 100));
-                    this.updateLoadingProgress('Preparing data...', 20);
-
-                    const fieldPayload = this.collectFieldData();
-                    this.updateLoadingProgress('Building payload...', 40);
-
-                    const assessmentData = {
-                        assessmentData: this.levelScores,
-                        notes: fieldPayload.notes,
-                        evidence: fieldPayload.evidence,
-                        evidenceNames: fieldPayload.evidenceNames
-                    };
-
-                    this.updateLoadingProgress('Saving to server...', 60);
+                    if (!silent) {
+                        await new Promise(resolve => setTimeout(resolve, 100));
+                        this.updateLoadingProgress('Building payload...', 40);
+                        this.updateLoadingProgress('Saving to server...', 60);
+                    }
 
                     const targetUrl = (submitSelfAssessment && window.SELF_ASSESSMENT_SUBMIT_URL)
                         ? window.SELF_ASSESSMENT_SUBMIT_URL
@@ -3566,14 +3867,16 @@
                             'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute(
                                 'content')
                         },
-                        body: JSON.stringify(assessmentData)
+                        body: serialized
                     });
 
-                    this.updateLoadingProgress('Processing response...', 90);
+                    if (!silent) {
+                        this.updateLoadingProgress('Processing response...', 90);
+                    }
                     const result = await response.json();
 
                     if (response.ok) {
-                        this.updateLoadingProgress('Saved successfully!', 100);
+                        this.lastSavedSnapshot = serialized;
                         if (window.IS_SELF_ASSESSMENT_MODE && result.status_label) {
                             const pill = document.getElementById('self-assessment-status-pill');
                             if (pill) {
@@ -3581,18 +3884,40 @@
                                 pill.className = `badge ${result.status === 'submitted' ? 'bg-success' : 'bg-warning text-dark'} px-3 py-2 rounded-pill`;
                             }
                         }
-                        setTimeout(() => {
-                            this.hideLoading();
-                            this.showNotification(result.message || 'Assessment saved successfully!', 'success');
-                        }, 500);
+                        if (silent) {
+                            const timeLabel = new Date().toLocaleTimeString('id-ID', {
+                                hour: '2-digit',
+                                minute: '2-digit'
+                            });
+                            this.showNotification(`Tersimpan otomatis (${timeLabel})`, 'success', {
+                                id: 'autosave-notification',
+                                duration: 3500
+                            });
+                        } else {
+                            this.updateLoadingProgress('Saved successfully!', 100);
+                            setTimeout(() => {
+                                this.hideLoading();
+                                this.showNotification(result.message || 'Assessment saved successfully!', 'success');
+                            }, 500);
+                        }
                     } else {
-                        this.hideLoading();
-                        this.showNotification(result.message || 'Failed to save assessment', 'error');
+                        if (!silent) this.hideLoading();
+                        this.showNotification(
+                            silent ? 'Autosave gagal, silakan simpan manual.' : (result.message || 'Failed to save assessment'),
+                            'error',
+                            silent ? { id: 'autosave-notification', duration: 5000 } : {}
+                        );
                     }
                 } catch (error) {
                     console.error('Save error:', error);
-                    this.hideLoading();
-                    this.showNotification('Failed to save assessment', 'error');
+                    if (!silent) this.hideLoading();
+                    this.showNotification(
+                        silent ? 'Autosave gagal, periksa koneksi Anda.' : 'Failed to save assessment',
+                        'error',
+                        silent ? { id: 'autosave-notification', duration: 5000 } : {}
+                    );
+                } finally {
+                    this.isSaving = false;
                 }
             }
 
@@ -3730,12 +4055,16 @@
                     hideLoadingFn();
 
                     this.updateReadOnlyDisplays();
+                    this.syncAuditeeApplyButtons();
 
                     // Keep read-only access locked after data is loaded.
                     if (!this.canManageAssessment) {
                         this.setActionButtonsDisabled(true);
                         this.lockInterface();
                     }
+
+                    this.assessmentLoaded = true;
+                    this.lastSavedSnapshot = JSON.stringify(this.buildAssessmentPayload());
 
                     if (triggeredManually) {
                         this.showNotification('Assessment loaded successfully!', 'success');
@@ -4099,15 +4428,23 @@
                     .replace(/'/g, '&#039;');
             }
 
-            showNotification(message, type = 'info') {
+            showNotification(message, type = 'info', { id = null, duration = 5000 } = {}) {
+                if (id) {
+                    document.getElementById(id)?.remove();
+                }
+
                 const notification = document.createElement('div');
+                if (id) {
+                    notification.id = id;
+                }
                 notification.className =
                     `alert alert-${type === 'error' ? 'danger' : type} alert-dismissible fade show position-fixed`;
                 notification.style.cssText = 'top: 20px; right: 20px; z-index: 9999; min-width: 300px;';
                 notification.innerHTML = `
             ${message}
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            <button type="button" class="btn-close" aria-label="Close"></button>
         `;
+                notification.querySelector('.btn-close')?.addEventListener('click', () => notification.remove());
 
                 document.body.appendChild(notification);
 
@@ -4115,7 +4452,7 @@
                     if (notification.parentNode) {
                         notification.remove();
                     }
-                }, 5000);
+                }, duration);
             }
 
             setupDomainFiltering() {
@@ -4252,7 +4589,16 @@
                     const syncToggle = (expanded) => {
                         boardBody.classList.toggle('show', expanded);
                         boardToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-                        boardToggle.textContent = expanded ? 'Sembunyikan' : 'Tampilkan';
+                        const icon = boardToggle.querySelector('i');
+                        const label = boardToggle.querySelector('span');
+                        if (icon) {
+                            icon.className = `fas ${expanded ? 'fa-chevron-up' : 'fa-chevron-down'} me-1`;
+                        }
+                        if (label) {
+                            label.textContent = expanded ? 'Sembunyikan' : 'Tampilkan';
+                        } else {
+                            boardToggle.textContent = expanded ? 'Sembunyikan' : 'Tampilkan';
+                        }
                     };
                     syncToggle(localStorage.getItem(storageKey) !== '1');
                     boardToggle.addEventListener('click', (event) => {
@@ -4277,24 +4623,433 @@
                     });
                 }
 
+                const recapAuditeeToggle = document.getElementById('toggle-recap-auditee');
+                if (recapAuditeeToggle) {
+                    recapAuditeeToggle.addEventListener('change', () => {
+                        if (this.activeDomainFilter === 'recap' || this.activeDomainFilter === 'scope') {
+                            this.updateDomainChart(this.activeDomainFilter);
+                        }
+                    });
+                }
+
                 document.addEventListener('click', (event) => {
                     const button = event.target.closest('.auditee-apply-btn');
-                    if (button) {
+                    if (!button) {
+                        return;
+                    }
+                    if (button.classList.contains('is-applied')) {
+                        this.clearAuditeeAnswer(button);
+                    } else {
                         this.applyAuditeeAnswer(button);
+                    }
+                });
+
+                const syncFromTarget = (target) => {
+                    const activityId = target?.getAttribute?.('data-activity-id');
+                    if (activityId && (
+                        target.classList.contains('activity-rating-select')
+                        || target.classList.contains('evidence-input')
+                        || target.classList.contains('note-input')
+                    )) {
+                        this.syncAuditeeApplyButtons(activityId);
+                    }
+                };
+                document.addEventListener('change', (event) => syncFromTarget(event.target));
+                document.addEventListener('input', (event) => syncFromTarget(event.target));
+            }
+
+            setupConfirmationActions() {
+                const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+
+                const applyConfirmationRow = (activityId, row) => {
+                    const cell = document.querySelector(`.confirmation-cell[data-activity-id="${activityId}"]`);
+                    if (!cell || !row) {
+                        return;
+                    }
+
+                    const badge = cell.querySelector('.confirmation-row-badge');
+                    if (badge) {
+                        badge.className = `badge ${row.status_badge_class || 'bg-secondary'} confirmation-row-badge`;
+                        badge.textContent = row.status_label || 'Pending';
+                    }
+
+                    let timeEl = cell.querySelector('.confirmation-row-time');
+                    if (row.confirmed_at) {
+                        if (!timeEl) {
+                            timeEl = document.createElement('div');
+                            timeEl.className = 'text-muted confirmation-row-time';
+                            timeEl.style.fontSize = '0.72rem';
+                            badge?.parentElement?.appendChild(timeEl);
+                        }
+                        timeEl.textContent = row.confirmed_at;
+                    } else if (timeEl) {
+                        timeEl.remove();
+                    }
+
+                    const confirmBtn = cell.querySelector('.btn-confirm-activity');
+                    if (confirmBtn) {
+                        confirmBtn.disabled = !row.can_confirm;
+                        confirmBtn.classList.toggle('btn-success', row.status === 'confirmed');
+                        confirmBtn.classList.toggle('btn-outline-success', row.status !== 'confirmed');
+                    }
+
+                    const objectBtn = cell.querySelector('.btn-toggle-objection');
+                    if (objectBtn) {
+                        objectBtn.disabled = !row.can_object;
+                        objectBtn.classList.toggle('btn-danger', row.status === 'objected');
+                        objectBtn.classList.toggle('btn-outline-danger', row.status !== 'objected');
+                    }
+
+                    const previewEl = cell.querySelector('.confirmation-objection-preview');
+                    if (previewEl) {
+                        if (row.objection_note) {
+                            previewEl.textContent = `Keberatan: ${row.objection_note}`;
+                            previewEl.classList.remove('d-none');
+                        } else {
+                            previewEl.textContent = '';
+                            previewEl.classList.add('d-none');
+                        }
+                    }
+
+                    const formEl = cell.querySelector('.confirmation-objection-form');
+                    if (formEl) {
+                        formEl.classList.add('d-none');
+                    }
+                };
+
+                const applyConfirmationSummary = (summary) => {
+                    if (!summary) {
+                        return;
+                    }
+
+                    const progressEl = document.getElementById('confirmation-progress-text');
+                    if (progressEl) {
+                        progressEl.innerHTML = `Progres konfirmasi: <strong>${summary.confirmed_count} / ${summary.rated_count}</strong> activity ternilai`;
+                    }
+
+                    const objectedPill = document.getElementById('confirmation-objected-pill');
+                    if (objectedPill) {
+                        objectedPill.textContent = `${summary.objected_count} keberatan`;
+                        objectedPill.classList.toggle('d-none', !(summary.objected_count > 0));
+                    }
+
+                    const statusPill = document.getElementById('confirmation-status-pill');
+                    if (statusPill) {
+                        statusPill.className = `badge ${summary.confirmation_status_badge_class || 'bg-secondary'} px-3 py-2 rounded-pill`;
+                        statusPill.textContent = summary.confirmation_status_label || 'Menunggu Konfirmasi';
+                    }
+
+                    const canBulk = Boolean(summary.is_session_open && !summary.is_final_confirmed && summary.rated_count > 0);
+                    const confirmAllBtn = document.getElementById('btn-confirm-all-activities');
+                    if (confirmAllBtn) {
+                        confirmAllBtn.disabled = !canBulk;
+                    }
+                    document.querySelectorAll('.btn-confirm-gamo').forEach((btn) => {
+                        btn.disabled = !canBulk;
+                    });
+
+                    const banner = document.getElementById('confirmation-banner');
+                    if (banner && summary.is_final_confirmed) {
+                        banner.classList.remove('alert-primary');
+                        banner.classList.add('alert-success');
+                    }
+
+                    if (summary.is_final_confirmed) {
+                        document.querySelectorAll('.btn-confirm-activity, .btn-toggle-objection').forEach((btn) => {
+                            btn.disabled = true;
+                        });
+                        document.querySelectorAll('.confirmation-objection-form').forEach((form) => {
+                            form.classList.add('d-none');
+                        });
+                    }
+                };
+
+                const postConfirmation = async (url, payload) => {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': csrfToken
+                        },
+                        body: JSON.stringify(payload)
+                    });
+                    const body = await response.json().catch(() => ({}));
+                    if (!response.ok || !body.success) {
+                        throw new Error(body.message || 'Gagal memproses konfirmasi.');
+                    }
+                    return body;
+                };
+
+                document.addEventListener('click', async (event) => {
+                    const confirmBtn = event.target.closest('.btn-confirm-activity');
+                    if (confirmBtn && !confirmBtn.disabled && window.CONFIRMATION_CONFIRM_URL) {
+                        const activityId = confirmBtn.dataset.activityId;
+                        confirmBtn.disabled = true;
+                        try {
+                            const res = await postConfirmation(window.CONFIRMATION_CONFIRM_URL, { activity_id: Number(activityId) });
+                            Object.entries(res.data?.updated_rows || {}).forEach(([id, row]) => applyConfirmationRow(id, row));
+                            applyConfirmationSummary(res.data?.summary);
+                            this.showNotification(res.message || 'Nilai berhasil dikonfirmasi.', 'success');
+                        } catch (error) {
+                            confirmBtn.disabled = false;
+                            this.showNotification(error.message, 'error');
+                        }
+                        return;
+                    }
+
+                    const toggleObjBtn = event.target.closest('.btn-toggle-objection');
+                    if (toggleObjBtn && !toggleObjBtn.disabled) {
+                        const cell = toggleObjBtn.closest('.confirmation-cell');
+                        const form = cell?.querySelector('.confirmation-objection-form');
+                        if (form) {
+                            form.classList.toggle('d-none');
+                            if (!form.classList.contains('d-none')) {
+                                form.querySelector('.confirmation-objection-input')?.focus();
+                            }
+                        }
+                        return;
+                    }
+
+                    const cancelObjBtn = event.target.closest('.btn-cancel-objection');
+                    if (cancelObjBtn) {
+                        cancelObjBtn.closest('.confirmation-objection-form')?.classList.add('d-none');
+                        return;
+                    }
+
+                    const submitObjBtn = event.target.closest('.btn-submit-objection');
+                    if (submitObjBtn && window.CONFIRMATION_OBJECT_URL) {
+                        const cell = submitObjBtn.closest('.confirmation-cell');
+                        const activityId = submitObjBtn.dataset.activityId;
+                        const textarea = cell?.querySelector('.confirmation-objection-input');
+                        const note = (textarea?.value || '').trim();
+                        if (!note) {
+                            this.showNotification('Catatan keberatan wajib diisi.', 'warning');
+                            textarea?.focus();
+                            return;
+                        }
+                        submitObjBtn.disabled = true;
+                        try {
+                            const res = await postConfirmation(window.CONFIRMATION_OBJECT_URL, {
+                                activity_id: Number(activityId),
+                                objection_note: note
+                            });
+                            Object.entries(res.data?.updated_rows || {}).forEach(([id, row]) => applyConfirmationRow(id, row));
+                            applyConfirmationSummary(res.data?.summary);
+                            this.showNotification(res.message || 'Keberatan dikirim.', 'info');
+                        } catch (error) {
+                            this.showNotification(error.message, 'error');
+                        } finally {
+                            submitObjBtn.disabled = false;
+                        }
+                        return;
+                    }
+
+                    const bulkBtn = event.target.closest('#btn-confirm-all-activities, .btn-confirm-gamo');
+                    if (bulkBtn && !bulkBtn.disabled && window.CONFIRMATION_CONFIRM_ALL_URL) {
+                        const objectiveId = bulkBtn.dataset.objectiveId || null;
+                        const confirmed = await this.confirmAction({
+                            title: objectiveId ? `Confirm semua activity ${objectiveId}?` : 'Confirm All penilaian Assessor?',
+                            text: 'Hanya activity yang sudah diberi rating oleh Assessor yang akan dikonfirmasi. Activity yang belum dinilai akan dilewati.',
+                            icon: 'question',
+                            confirmButtonText: 'Ya, Confirm'
+                        });
+                        if (!confirmed) {
+                            return;
+                        }
+                        bulkBtn.disabled = true;
+                        try {
+                            const res = await postConfirmation(window.CONFIRMATION_CONFIRM_ALL_URL, {
+                                objective_id: objectiveId,
+                                include_objected: false
+                            });
+                            Object.entries(res.data?.updated_rows || {}).forEach(([id, row]) => applyConfirmationRow(id, row));
+                            applyConfirmationSummary(res.data?.summary);
+                            this.showNotification(res.message || 'Konfirmasi massal berhasil.', 'success');
+                        } catch (error) {
+                            this.showNotification(error.message, 'error');
+                        } finally {
+                            bulkBtn.disabled = false;
+                        }
                     }
                 });
             }
 
-            // Copies one auditee's suggestion into the official form. Nothing is saved until the Assessor clicks Save.
-            applyAuditeeAnswer(button) {
-                const activityId = button.dataset.activityId;
-                const rating = button.dataset.rating || '';
-                let evidence = [];
-                try {
-                    evidence = JSON.parse(button.dataset.evidence || '[]');
-                } catch (error) {
-                    evidence = [];
+            setAuditeeApplyButtonState(button, applied) {
+                button.classList.toggle('is-applied', applied);
+                button.textContent = applied ? 'Clear' : 'Pakai';
+                if (!button.dataset.applyTitle) {
+                    button.dataset.applyTitle = button.getAttribute('title') || '';
                 }
+                button.setAttribute(
+                    'title',
+                    applied ? 'Hapus/batalkan isian ini dari form resmi' : button.dataset.applyTitle
+                );
+            }
+
+            parseAuditeeButtonEvidence(button) {
+                try {
+                    const parsed = JSON.parse(button.dataset.evidence || '[]');
+                    return (Array.isArray(parsed) ? parsed : [])
+                        .map(item => String(item).trim())
+                        .filter(Boolean);
+                } catch (error) {
+                    return [];
+                }
+            }
+
+            syncAuditeeApplyButtons(targetActivityId = null) {
+                if (!window.HAS_AUDITEE_ANSWERS) {
+                    return;
+                }
+                const selector = targetActivityId
+                    ? `.auditee-apply-btn[data-activity-id="${targetActivityId}"]`
+                    : '.auditee-apply-btn';
+
+                document.querySelectorAll(selector).forEach((button) => {
+                    const activityId = button.dataset.activityId;
+                    if (!activityId) {
+                        return;
+                    }
+                    const cleanEvidence = this.parseAuditeeButtonEvidence(button);
+                    const rating = (button.dataset.rating || '').trim();
+                    const notes = (button.dataset.notes || '').trim();
+
+                    const select = this.elementCache.ratingSelects.get(activityId)
+                        || document.querySelector(`select.activity-rating-select[data-activity-id="${activityId}"]`);
+                    const noteTextarea = this.elementCache.noteInputs.get(activityId)
+                        || document.getElementById(`note_${activityId}`);
+
+                    const currentRating = (select?.value || '').trim();
+                    const currentNotes = (noteTextarea?.value || '').trim();
+                    const existingEvKeys = new Set(
+                        this.getExistingEvidenceValues(activityId).map(v => this.normalizeEvidenceKey(v))
+                    );
+
+                    let applied = false;
+                    if (cleanEvidence.length > 0) {
+                        applied = cleanEvidence.every(item => existingEvKeys.has(this.normalizeEvidenceKey(item)));
+                    } else if (rating || notes) {
+                        applied = (!rating || currentRating === rating) && (!notes || currentNotes.includes(notes));
+                    }
+
+                    this.setAuditeeApplyButtonState(button, applied);
+                });
+            }
+
+            confirmAuditeeApply({ auditeeName, ratingLabel, evidenceTitle, notePreview }) {
+                const modalEl = document.getElementById('auditeeApplyConfirmModal');
+                const promptEl = document.getElementById('auditeeApplyConfirmPrompt');
+                const summaryEl = document.getElementById('auditeeApplyConfirmSummary');
+                const confirmBtn = document.getElementById('auditeeApplyConfirmBtn');
+                const cancelBtn = document.getElementById('auditeeApplyCancelBtn');
+                const closeBtn = document.getElementById('auditeeApplyCloseBtn');
+
+                const summaryRows = [];
+                if (ratingLabel) {
+                    summaryRows.push(`<div>Rating: <strong>${this.escapeHtml(ratingLabel)}</strong></div>`);
+                }
+                if (evidenceTitle) {
+                    summaryRows.push(`<div>Evidence: <strong>${this.escapeHtml(evidenceTitle)}</strong></div>`);
+                }
+                if (notePreview) {
+                    summaryRows.push(`<div>Notes: ${this.escapeHtml(notePreview)}</div>`);
+                }
+
+                const targetParts = [];
+                if (evidenceTitle) targetParts.push('evidence');
+                if (ratingLabel) targetParts.push('rating');
+                if (!targetParts.length && notePreview) targetParts.push('catatan');
+                const targetText = targetParts.length ? targetParts.join(' dan ') : 'jawaban';
+                const plainPrompt = `Yakin mau pakai ${targetText} ini dari ${auditeeName} ke penilaian resmi?`;
+
+                if (!modalEl || !confirmBtn) {
+                    return this.confirmAction({
+                        title: 'Konfirmasi Pakai Jawaban Auditee',
+                        text: plainPrompt,
+                        icon: 'question',
+                        confirmButtonText: 'Ya, Pakai',
+                        cancelButtonText: 'Batal'
+                    });
+                }
+
+                if (promptEl) {
+                    promptEl.innerHTML = `Yakin mau pakai ${this.escapeHtml(targetText)} ini dari <strong>${this.escapeHtml(auditeeName)}</strong> ke penilaian resmi?`;
+                }
+                if (summaryEl) {
+                    if (summaryRows.length) {
+                        summaryEl.innerHTML = summaryRows.join('');
+                        summaryEl.classList.remove('d-none');
+                    } else {
+                        summaryEl.innerHTML = '';
+                        summaryEl.classList.add('d-none');
+                    }
+                }
+
+                return new Promise((resolve) => {
+                    let settled = false;
+                    const ModalClass = window.bootstrap?.Modal;
+                    const modalInstance = ModalClass ? ModalClass.getOrCreateInstance(modalEl) : null;
+
+                    const cleanup = () => {
+                        confirmBtn.removeEventListener('click', onConfirm);
+                        cancelBtn?.removeEventListener('click', onCancel);
+                        closeBtn?.removeEventListener('click', onCancel);
+                        modalEl.removeEventListener('hidden.bs.modal', onHidden);
+                    };
+
+                    const finish = (accepted) => {
+                        if (settled) return;
+                        settled = true;
+                        cleanup();
+                        resolve(accepted);
+                    };
+
+                    const closeModal = () => {
+                        if (modalInstance) {
+                            modalInstance.hide();
+                        } else {
+                            modalEl.classList.remove('show');
+                            modalEl.style.display = 'none';
+                            modalEl.setAttribute('aria-hidden', 'true');
+                        }
+                    };
+
+                    const onConfirm = () => {
+                        finish(true);
+                        closeModal();
+                    };
+
+                    const onCancel = () => {
+                        finish(false);
+                        closeModal();
+                    };
+
+                    const onHidden = () => finish(false);
+
+                    confirmBtn.addEventListener('click', onConfirm);
+                    cancelBtn?.addEventListener('click', onCancel);
+                    closeBtn?.addEventListener('click', onCancel);
+                    modalEl.addEventListener('hidden.bs.modal', onHidden);
+
+                    if (modalInstance) {
+                        modalInstance.show();
+                    } else {
+                        modalEl.style.display = 'block';
+                        modalEl.classList.add('show');
+                        modalEl.removeAttribute('aria-hidden');
+                    }
+                });
+            }
+
+            // Copies one auditee's suggestion into the official form after confirmation. Nothing is saved until Save.
+            async applyAuditeeAnswer(button) {
+                const activityId = button.dataset.activityId;
+                const rating = (button.dataset.rating || '').trim();
+                const cleanEvidence = this.parseAuditeeButtonEvidence(button);
+                const incomingNote = (button.dataset.notes || '').trim();
+                const evidenceTitle = (button.dataset.evidenceTitle || '').trim();
+                const auditeeName = (button.dataset.userName || 'auditee').trim();
 
                 const select = this.elementCache.ratingSelects.get(activityId)
                     || document.querySelector(`select.activity-rating-select[data-activity-id="${activityId}"]`);
@@ -4303,14 +5058,27 @@
                     return;
                 }
 
-                if (rating) {
+                const ratingLabels = { N: 'N (None)', P: 'P (Partially)', L: 'L (Largely)', F: 'F (Fully)' };
+                const notePreview = incomingNote
+                    ? (incomingNote.length > 100 ? `${incomingNote.slice(0, 100)}...` : incomingNote)
+                    : '';
+
+                const confirmed = await this.confirmAuditeeApply({
+                    auditeeName,
+                    ratingLabel: rating ? (ratingLabels[rating] || rating) : '',
+                    evidenceTitle,
+                    notePreview
+                });
+                if (!confirmed) {
+                    return;
+                }
+
+                if (rating && select.value !== rating) {
+                    button._prevRating = select.value || '';
                     select.value = rating;
                     select.dispatchEvent(new Event('change', { bubbles: true }));
                 }
 
-                const cleanEvidence = (Array.isArray(evidence) ? evidence : [])
-                    .map(item => String(item).trim())
-                    .filter(Boolean);
                 const textarea = this.elementCache.evidenceInputs.get(activityId)
                     || document.getElementById(`evidence_${activityId}`);
                 if (textarea && cleanEvidence.length) {
@@ -4320,7 +5088,6 @@
                     this.updateEvidenceDisplay(activityId, textarea.value);
                 }
 
-                const incomingNote = (button.dataset.notes || '').trim();
                 const noteTextarea = this.elementCache.noteInputs.get(activityId)
                     || document.getElementById(`note_${activityId}`);
                 if (noteTextarea && incomingNote) {
@@ -4333,10 +5100,85 @@
                     noteTextarea.dispatchEvent(new Event('input', { bubbles: true }));
                 }
 
-                button.closest('.auditee-answer')?.classList.add('is-applied');
+                this.syncAuditeeApplyButtons(activityId);
+                const appliedTarget = evidenceTitle
+                    ? `Evidence <strong>${this.escapeHtml(evidenceTitle)}</strong> dari <strong>${this.escapeHtml(auditeeName)}</strong>`
+                    : `Jawaban <strong>${this.escapeHtml(auditeeName)}</strong>`;
                 this.showNotification(
-                    `Jawaban <strong>${this.escapeHtml(button.dataset.userName || 'auditee')}</strong> diterapkan ke form. Klik <strong>Save</strong> untuk menyimpan nilai resmi.`,
+                    `${appliedTarget} diterapkan ke form. Klik <strong>Save</strong> untuk menyimpan nilai resmi.`,
                     'success'
+                );
+            }
+
+            // Reverts an applied auditee suggestion from the official form while keeping entries used by other applied rows.
+            clearAuditeeAnswer(button) {
+                const activityId = button.dataset.activityId;
+                const rating = (button.dataset.rating || '').trim();
+                const cleanEvidence = this.parseAuditeeButtonEvidence(button);
+                const incomingNote = (button.dataset.notes || '').trim();
+
+                const select = this.elementCache.ratingSelects.get(activityId)
+                    || document.querySelector(`select.activity-rating-select[data-activity-id="${activityId}"]`);
+                if (!this.canManageAssessment || this.status === 'finished' || !select || select.disabled) {
+                    this.showNotification('Form sedang terkunci. Isian tidak dapat dihapus.', 'warning');
+                    return;
+                }
+
+                const siblingApplied = Array.from(
+                    document.querySelectorAll(`.auditee-apply-btn.is-applied[data-activity-id="${activityId}"]`)
+                ).filter(el => el !== button);
+
+                const siblingEvKeys = new Set(
+                    siblingApplied.flatMap(el => this.parseAuditeeButtonEvidence(el).map(v => this.normalizeEvidenceKey(v)))
+                );
+                const removeEvKeys = new Set(
+                    cleanEvidence
+                        .map(v => this.normalizeEvidenceKey(v))
+                        .filter(key => key && !siblingEvKeys.has(key))
+                );
+
+                const textarea = this.elementCache.evidenceInputs.get(activityId)
+                    || document.getElementById(`evidence_${activityId}`);
+                if (textarea && removeEvKeys.size > 0) {
+                    const remainingEv = this.getExistingEvidenceValues(activityId)
+                        .filter(val => !removeEvKeys.has(this.normalizeEvidenceKey(val)));
+                    textarea.value = remainingEv.join('\n');
+                    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                    this.updateEvidenceDisplay(activityId, textarea.value);
+                }
+
+                const siblingHasNote = incomingNote !== ''
+                    && siblingApplied.some(el => (el.dataset.notes || '').trim() === incomingNote);
+                const noteTextarea = this.elementCache.noteInputs.get(activityId)
+                    || document.getElementById(`note_${activityId}`);
+                if (noteTextarea && incomingNote && !siblingHasNote) {
+                    const currentNote = noteTextarea.value.trim();
+                    if (currentNote === incomingNote) {
+                        noteTextarea.value = '';
+                    } else if (currentNote.includes(incomingNote)) {
+                        noteTextarea.value = noteTextarea.value
+                            .replace(incomingNote, '')
+                            .split('\n')
+                            .map(line => line.trimEnd())
+                            .filter((line, idx, arr) => !(line === '' && (idx === 0 || arr[idx - 1] === '')))
+                            .join('\n')
+                            .trim();
+                    }
+                    noteTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+
+                const siblingHasRating = rating !== ''
+                    && siblingApplied.some(el => (el.dataset.rating || '').trim() === rating);
+                if (rating && !siblingHasRating && select.value === rating) {
+                    select.value = button._prevRating ?? '';
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+
+                delete button._prevRating;
+                this.syncAuditeeApplyButtons(activityId);
+                this.showNotification(
+                    `Isian dari <strong>${this.escapeHtml(button.dataset.userName || 'auditee')}</strong> dihapus dari form.`,
+                    'info'
                 );
             }
 
@@ -4356,7 +5198,14 @@
 
                 cleanValues.forEach(val => {
                     const li = document.createElement('li');
-                    li.textContent = this.formatEvidenceWithYear(val);
+                    const label = this.formatEvidenceWithYear(val);
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'evidence-detail-trigger';
+                    btn.dataset.evidenceTitle = val;
+                    btn.title = `Lihat detail evidence: ${label}`;
+                    btn.textContent = label;
+                    li.appendChild(btn);
                     list.appendChild(li);
                 });
 
@@ -5009,38 +5858,89 @@
             }
             createRecapTable(data) {
                 const wrapper = document.createElement('div');
-                wrapper.className = 'recap-table-wrapper';
+                wrapper.className = 'recap-table-wrapper table-responsive';
+
+                const showAuditee = Boolean(
+                    window.HAS_AUDITEE_ANSWERS && document.getElementById('toggle-recap-auditee')?.checked
+                );
+                const auditeeScoresMap = (window.AUDITEE_GAMO_SCORES && typeof window.AUDITEE_GAMO_SCORES === 'object')
+                    ? window.AUDITEE_GAMO_SCORES
+                    : {};
 
                 const table = document.createElement('table');
-                table.className = 'table table-sm table-bordered recap-table align-middle mb-0';
+                table.className = `table table-sm table-bordered recap-table align-middle mb-0${showAuditee ? ' has-auditee-recap' : ''}`;
+
                 // Assessment Recapitulation Result Head
                 const thead = document.createElement('thead');
-                thead.innerHTML = `
-            <tr>
-                <th style="width:60px;">No</th>
-                <th style="width:110px;">Domain</th>
-                <th style="width:100px;">Gamo</th>
-                <th>Gamo Name</th>
-                <th style="width:100px;" class="text-center">Score</th>
-                <th style="width:110px;" class="text-center">Value</th>
-                <th style="width:100px;" class="text-center">Rating</th>
-                <th style="width:100px;" class="text-center">Target</th>
-                <th style="width:100px;" class="text-center">Gap</th>
-                <th style="width:100px;" class="text-center">Max Level</th>
-                <th style="width:100px;" class="text-center">Action</th>
-            </tr>
-        `;
+                if (showAuditee) {
+                    thead.innerHTML = `
+                        <tr>
+                            <th rowspan="2" class="align-middle" style="width:55px;">No</th>
+                            <th rowspan="2" class="align-middle" style="width:90px;">Domain</th>
+                            <th rowspan="2" class="align-middle" style="width:90px;">Gamo</th>
+                            <th rowspan="2" class="align-middle">Gamo Name</th>
+                            <th colspan="3" class="text-center">Nilai Assessor</th>
+                            <th colspan="4" class="text-center recap-auditee-head">Versi Auditee</th>
+                            <th rowspan="2" class="text-center align-middle" style="width:85px;">Target</th>
+                            <th rowspan="2" class="text-center align-middle" style="width:75px;">Gap</th>
+                            <th rowspan="2" class="text-center align-middle" style="width:90px;">Max Level</th>
+                            <th rowspan="2" class="text-center align-middle" style="width:95px;">Action</th>
+                        </tr>
+                        <tr>
+                            <th style="width:80px;" class="text-center">Score</th>
+                            <th style="width:85px;" class="text-center">Value</th>
+                            <th style="width:80px;" class="text-center">Rating</th>
+                            <th style="min-width:190px;" class="recap-auditee-head">Auditee &amp; Progres</th>
+                            <th style="width:75px;" class="text-center recap-auditee-head">Score</th>
+                            <th style="width:80px;" class="text-center recap-auditee-head">Value</th>
+                            <th style="width:75px;" class="text-center recap-auditee-head">Rating</th>
+                        </tr>
+                    `;
+                } else {
+                    thead.innerHTML = `
+                        <tr>
+                            <th style="width:60px;">No</th>
+                            <th style="width:110px;">Domain</th>
+                            <th style="width:100px;">Gamo</th>
+                            <th>Gamo Name</th>
+                            <th style="width:100px;" class="text-center">Score</th>
+                            <th style="width:110px;" class="text-center">Value</th>
+                            <th style="width:100px;" class="text-center">Rating</th>
+                            <th style="width:100px;" class="text-center">Target</th>
+                            <th style="width:100px;" class="text-center">Gap</th>
+                            <th style="width:100px;" class="text-center">Max Level</th>
+                            <th style="width:100px;" class="text-center">Action</th>
+                        </tr>
+                    `;
+                }
 
-                // Level Colors Mapping (Same as Domain Chart)
                 const levelColors = this.config.levelColors;
-
                 const levelTextColors = this.config.levelTextColors;
+
+                const renderAuditeeCells = (item) => {
+                    const aLevel = Math.min(Math.max(Number(item.level || 0), 0), 5);
+                    const aBg = levelColors[aLevel] || '#f8f9fa';
+                    const aText = levelTextColors[aLevel] || '#6c757d';
+                    const progressText = item.has_progress
+                        ? `Sudah diisi · ${item.filled_count}/${item.total_activities} (${item.status_label})`
+                        : `Belum diisi · 0/${item.total_activities} (${item.status_label})`;
+                    const progressClass = item.has_progress ? 'text-dark fw-semibold' : 'text-muted';
+
+                    return `
+                        <td class="recap-auditee-cell">
+                            <div class="fw-semibold text-truncate" title="${this.escapeHtml(item.user_name || 'Auditee')}">${this.escapeHtml(item.user_name || 'Auditee')}</div>
+                            <div class="${progressClass}" style="font-size: 0.74rem;">${this.escapeHtml(progressText)}</div>
+                        </td>
+                        <td class="text-center fw-bold" style="background-color: ${aBg}; color: ${aText};">${aLevel}</td>
+                        <td class="text-center fw-semibold text-dark">${this.escapeHtml(item.value_label || '0.00')}</td>
+                        <td class="text-center fw-bold text-dark">${this.escapeHtml(item.rating_string || '0N')}</td>
+                    `;
+                };
 
                 const tbody = document.createElement('tbody');
                 let totalLevel = 0;
 
                 data.forEach((row, index) => {
-                    const domainCode = (row.domain || '').toLowerCase();
                     const safeDomain = this.escapeHtml(row.domain);
                     const safeObjectiveId = this.escapeHtml(row.objectiveId);
                     const safeObjectiveName = this.escapeHtml(row.objectiveName);
@@ -5070,51 +5970,53 @@
                         gapClasses.push(gap === null ? 'text-muted' : 'text-dark', 'fw-bold');
                     }
 
+                    const objectiveKey = String(row.objectiveId || '').trim().toUpperCase();
+                    const gamoAuditees = showAuditee
+                        ? (Array.isArray(auditeeScoresMap[row.objectiveId])
+                            ? auditeeScoresMap[row.objectiveId]
+                            : (Array.isArray(auditeeScoresMap[objectiveKey]) ? auditeeScoresMap[objectiveKey] : []))
+                        : [];
+                    const spanAttr = gamoAuditees.length > 1 ? ` rowspan="${gamoAuditees.length}"` : '';
+
+                    const firstAuditeeHtml = showAuditee
+                        ? (gamoAuditees.length > 0
+                            ? renderAuditeeCells(gamoAuditees[0])
+                            : '<td colspan="4" class="text-center text-muted small recap-auditee-cell">Belum ditugaskan</td>')
+                        : '';
+
                     const tr = document.createElement('tr');
                     tr.innerHTML = `
-                <td class="text-center fw-semibold">${index + 1}</td>
-                <td class="fw-bold text-secondary">
-                    ${safeDomain}
-                </td>
-                <td>
-                    <span class="fw-bold text-primary">${safeObjectiveId}</span>
-                </td>
-                <td>
-                    <span class="small text-muted">${safeObjectiveName}</span>
-                </td>
-                <td class="text-center fw-bold" style="background-color: ${bgColor}; color: ${textColor};">
-                    ${level}
-                </td>
-                <td class="text-center fw-semibold text-dark">
-                    ${valueDisplay}
-                </td>
-                <td class="text-center fw-bold text-dark">
-                    ${ratingDisplay}
-                </td>
-                <td class="text-center text-muted">
-                    ${targetDisplay}
-                </td>
-                <td class="text-center">
-                    <div class="${gapClasses.join(' ')}">${gapDisplay}</div>
-                </td>
-                <td class="text-center fw-bold text-secondary">
-                    ${maxCap}
-                </td>
-                <td class="text-center">
-                    <a href="/assessment/${this.currentEvalId}/report-activity/${row.objectiveId}" 
-                       class="btn btn-xs btn-outline-primary rounded-pill py-1 px-3" 
-                       style="font-size: 0.7rem; font-weight: 600;"
-                       title="View Activity Report">
-                        Detail
-                    </a>
-                </td>
-            `;
+                        <td class="text-center fw-semibold"${spanAttr}>${index + 1}</td>
+                        <td class="fw-bold text-secondary"${spanAttr}>${safeDomain}</td>
+                        <td${spanAttr}><span class="fw-bold text-primary">${safeObjectiveId}</span></td>
+                        <td${spanAttr}><span class="small text-muted">${safeObjectiveName}</span></td>
+                        <td class="text-center fw-bold"${spanAttr} style="background-color: ${bgColor}; color: ${textColor};">${level}</td>
+                        <td class="text-center fw-semibold text-dark"${spanAttr}>${valueDisplay}</td>
+                        <td class="text-center fw-bold text-dark"${spanAttr}>${ratingDisplay}</td>
+                        ${firstAuditeeHtml}
+                        <td class="text-center text-muted"${spanAttr}>${targetDisplay}</td>
+                        <td class="text-center"${spanAttr}><div class="${gapClasses.join(' ')}">${gapDisplay}</div></td>
+                        <td class="text-center fw-bold text-secondary"${spanAttr}>${maxCap}</td>
+                        <td class="text-center"${spanAttr}>
+                            <a href="/assessment/${this.currentEvalId}/report-activity/${row.objectiveId}"
+                               class="btn btn-xs btn-outline-primary rounded-pill py-1 px-3"
+                               style="font-size: 0.7rem; font-weight: 600;"
+                               title="View Activity Report">
+                                Detail
+                            </a>
+                        </td>
+                    `;
                     tbody.appendChild(tr);
+
+                    for (let i = 1; i < gamoAuditees.length; i++) {
+                        const extraTr = document.createElement('tr');
+                        extraTr.innerHTML = renderAuditeeCells(gamoAuditees[i]);
+                        tbody.appendChild(extraTr);
+                    }
                 });
 
                 const maturity = data.length > 0 ? (totalLevel / data.length).toFixed(2) : '0.00';
 
-                // Calculate average Target Capability
                 let totalTarget = 0;
                 let targetCount = 0;
                 data.forEach(row => {
@@ -5126,27 +6028,27 @@
                 });
                 const avgTarget = targetCount > 0 ? (totalTarget / targetCount).toFixed(2) : '-';
 
-                // Calculate average Max Level
                 let totalMaxLevel = 0;
                 data.forEach(row => {
-                    const maxCap = this.getMaxCapabilityForObjective(row.objectiveId);
-                    totalMaxLevel += maxCap;
+                    totalMaxLevel += this.getMaxCapabilityForObjective(row.objectiveId);
                 });
                 const avgMaxLevel = data.length > 0 ? (totalMaxLevel / data.length).toFixed(2) : '0.00';
 
                 const tfoot = document.createElement('tfoot');
+                const auditeeFoot = showAuditee ? '<td colspan="4" class="bg-light"></td>' : '';
                 tfoot.innerHTML = `
-            <tr class="table-light fw-bold border-top-2">
-                <td colspan="4" class="text-end pe-3">I&T Maturity Score</td>
-                <td class="text-center bg-primary text-white">${maturity}</td>
-                <td class="bg-light"></td>
-                <td class="bg-light"></td>
-                <td class="text-center bg-info text-white">${avgTarget}</td>
-                <td class="bg-light"></td>
-                <td class="text-center bg-secondary text-white">${avgMaxLevel}</td>
-                <td class="bg-light"></td>
-            </tr>
-        `;
+                    <tr class="table-light fw-bold border-top-2">
+                        <td colspan="4" class="text-end pe-3">I&T Maturity Score</td>
+                        <td class="text-center bg-primary text-white">${maturity}</td>
+                        <td class="bg-light"></td>
+                        <td class="bg-light"></td>
+                        ${auditeeFoot}
+                        <td class="text-center bg-info text-white">${avgTarget}</td>
+                        <td class="bg-light"></td>
+                        <td class="text-center bg-secondary text-white">${avgMaxLevel}</td>
+                        <td class="bg-light"></td>
+                    </tr>
+                `;
 
                 table.appendChild(thead);
                 table.appendChild(tbody);
@@ -5182,11 +6084,40 @@
                     return;
                 }
 
+                const summaryEl = document.getElementById('recap-auditee-summary');
                 if (!show || !data.length) {
                     this.recapStandaloneRow.style.display = 'none';
                     this.recapStandaloneWrapper.style.display = 'none';
                     this.recapStandaloneBody.innerHTML = '';
+                    summaryEl?.classList.add('d-none');
                     return;
+                }
+
+                const showAuditee = Boolean(
+                    window.HAS_AUDITEE_ANSWERS && document.getElementById('toggle-recap-auditee')?.checked
+                );
+                if (summaryEl) {
+                    if (showAuditee) {
+                        const auditeeMap = window.AUDITEE_GAMO_SCORES || {};
+                        let assigned = 0;
+                        let worked = 0;
+                        data.forEach(row => {
+                            const objectiveKey = String(row.objectiveId || '').trim().toUpperCase();
+                            const entries = auditeeMap[row.objectiveId] || auditeeMap[objectiveKey];
+                            if (Array.isArray(entries) && entries.length > 0) {
+                                assigned++;
+                                if (entries.some(item => item.has_progress)) {
+                                    worked++;
+                                }
+                            }
+                        });
+                        summaryEl.textContent = assigned > 0
+                            ? `GAMO dikerjakan auditee: ${worked} dari ${assigned} GAMO yang ditugaskan`
+                            : 'Belum ada GAMO yang ditugaskan ke auditee.';
+                        summaryEl.classList.remove('d-none');
+                    } else {
+                        summaryEl.classList.add('d-none');
+                    }
                 }
 
                 this.recapStandaloneBody.innerHTML = '';
@@ -5620,9 +6551,14 @@
                     this.lockInterface();
                     await this.showAlert({
                         title: 'Assessment selesai',
-                        text: 'Semua input dikunci. Gunakan tombol Edit bila perlu mengubah.',
+                        text: window.HAS_AUDITEE_ANSWERS
+                            ? 'Penilaian dikunci dan sesi konfirmasi Auditee dibuka.'
+                            : 'Semua input dikunci. Gunakan tombol Edit bila perlu mengubah.',
                         icon: 'success'
                     });
+                    if (window.HAS_AUDITEE_ANSWERS) {
+                        window.location.reload();
+                    }
                 } catch (error) {
                     console.error('Error finishing assessment:', error);
                     await this.showAlert({
@@ -5660,6 +6596,9 @@
                         text: 'Anda sudah bisa memperbarui assessment kembali.',
                         icon: 'success'
                     });
+                    if (window.HAS_AUDITEE_ANSWERS) {
+                        window.location.reload();
+                    }
                 } catch (error) {
                     console.error('Error unlocking assessment:', error);
                     await this.showAlert({
@@ -6431,6 +7370,18 @@
             border-bottom: 1px solid #e2e8fb;
         }
 
+        .recap-table.has-auditee-recap thead th {
+            position: static;
+        }
+
+        .recap-table thead th.recap-auditee-head {
+            background: #eef3ff;
+        }
+
+        .recap-table.has-auditee-recap tbody tr {
+            background: #fff;
+        }
+
         .recap-table tbody tr:nth-child(odd) {
             background: #fbfcff;
         }
@@ -6967,6 +7918,23 @@
             width: 100%;
         }
 
+        .auditor-note-cell {
+            background-color: #f8fafc;
+            color: #1e293b;
+            font-size: 0.85rem;
+            vertical-align: top;
+        }
+
+        .auditor-note-text {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .confirmation-cell {
+            background-color: #fbfdff;
+            vertical-align: top;
+        }
+
         /* Self-assessment answers from auditees (Assessor view) */
         body.hide-auditee-answers .auditee-answer-column,
         .assessment-table.auditee-hidden .auditee-answer-column {
@@ -7022,7 +7990,7 @@
 
         .auditee-subgrid {
             display: grid;
-            grid-template-columns: var(--auditee-cols, 115px 72px minmax(165px, 1fr) minmax(165px, 1fr) 68px);
+            grid-template-columns: var(--auditee-cols, 115px 68px minmax(165px, 1fr) minmax(150px, 1fr) 116px);
             align-items: stretch;
         }
 
@@ -7049,14 +8017,46 @@
             border-top: 1px solid #d9d9d9;
         }
 
-        .auditee-answer.is-applied {
-            background: #f8f9fa;
+        .auditee-subrow-sep {
+            border-top: 1px solid #e5e7eb;
+        }
+
+        .auditee-apply-btn.is-applied {
+            border-color: #dc3545;
+            color: #b02a37;
+            background-color: #fff;
+        }
+
+        .auditee-apply-btn.is-applied:hover {
+            background-color: #dc3545;
+            border-color: #dc3545;
+            color: #fff;
         }
 
         .auditee-subevidence-list li {
             color: #212529;
             margin-bottom: 0.1rem;
         }
+
+        .auditee-avatar {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 2rem;
+            height: 2rem;
+            border-radius: 50%;
+            color: #fff;
+            font-weight: 700;
+            font-size: 0.75rem;
+            flex-shrink: 0;
+        }
+
+        .auditee-color-0 { background: #0f6ad9; }
+        .auditee-color-1 { background: #8e44ad; }
+        .auditee-color-2 { background: #d35400; }
+        .auditee-color-3 { background: #16a085; }
+        .auditee-color-4 { background: #c0392b; }
+        .auditee-color-5 { background: #2c3e50; }
 
         .evidence-input-wrapper {
             display: flex;

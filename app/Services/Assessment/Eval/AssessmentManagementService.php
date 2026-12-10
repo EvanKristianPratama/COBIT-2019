@@ -7,6 +7,7 @@ use App\Models\MstEvidence;
 use App\Models\MstObjective;
 use App\Models\TrsEvalDetail;
 use App\Models\TrsScoping;
+use App\Services\Assessment\Confirmation\AssessmentConfirmationService;
 use App\Services\Assessment\Evidence\AssessmentEvidenceService;
 use App\Services\Assessment\Scope\AssessmentScopeService;
 use App\Services\Assessment\Scoring\MaturityScoreService;
@@ -22,7 +23,8 @@ class AssessmentManagementService
         private readonly MaturityScoreService $maturityScores,
         private readonly TargetCapabilityService $targetCapabilities,
         private readonly AssessmentScopeService $scopeService,
-        private readonly ?AssessmentEvidenceService $evidenceService = null
+        private readonly ?AssessmentEvidenceService $evidenceService = null,
+        private readonly ?AssessmentConfirmationService $confirmationService = null
     ) {
     }
 
@@ -136,12 +138,18 @@ class AssessmentManagementService
     {
         $evaluation->status = 'finished';
         $evaluation->save();
+
+        ($this->confirmationService ?? app(AssessmentConfirmationService::class))
+            ->openSessionOnFinish($evaluation);
     }
 
     public function unlock(MstEval $evaluation): void
     {
         $evaluation->status = 'in_progress';
         $evaluation->save();
+
+        ($this->confirmationService ?? app(AssessmentConfirmationService::class))
+            ->pauseSessionOnUnlock($evaluation);
     }
 
     public function delete(MstEval $evaluation): void

@@ -7,6 +7,7 @@ use App\Models\MstEvidence;
 use App\Models\MstObjective;
 use App\Models\SelfAssessmentAssignment;
 use App\Models\SelfAssessmentEntry;
+use App\Models\TrsActivityeval;
 use App\Models\User;
 use App\Services\Assessment\Eval\ActivityEvaluationService;
 use App\Services\Assessment\Eval\AssessmentDataConverter;
@@ -51,15 +52,17 @@ class SelfAssessmentWorkspaceService
     }
 
     /**
-     * @return array<string, mixed>
+     * Load objectives, assigned activity IDs, and available evidences for an auditee assignment.
+     *
+     * @return array{
+     *     assigned_objective_ids: list<string>,
+     *     objectives: \Illuminate\Database\Eloquent\Collection<int, MstObjective>,
+     *     assigned_activity_ids: list<int>,
+     *     evidences: \Illuminate\Support\Collection<int, array<string, mixed>>
+     * }
      */
-    public function buildShowData(MstEval $evaluation, User $user): array
+    public function loadAssignedWorkspaceContext(MstEval $evaluation, SelfAssessmentAssignment $assignment): array
     {
-        $assignment = $this->findAssignment($evaluation, $user);
-        if (! $assignment || $assignment->objectiveIds() === []) {
-            throw new AuthorizationException('Anda tidak memiliki penugasan Self-Assessment pada assessment ini.');
-        }
-
         $assignedObjectiveIds = $assignment->objectiveIds();
         $focusAreaId = (int) ($evaluation->focus_area_id ?: 1);
 
@@ -70,18 +73,51 @@ class SelfAssessmentWorkspaceService
             ->orderBy('objective_id')
             ->get();
 
-        $canManageSelfAssessment = $evaluation->status !== 'finished';
+        $assignedActivityIds = $objectives
+            ->flatMap(fn (MstObjective $objective) => $objective->practices)
+            ->flatMap(fn ($practice) => $practice->activities)
+            ->pluck('activity_id')
+            ->map(fn ($id): int => (int) $id)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
         $evidenceService = $this->evidenceService ?? app(AssessmentEvidenceService::class);
         $evidences = $evidenceService->getAvailableEvidencesForEvaluation($evaluation)
             ->map(fn (MstEvidence $evidence): array => $evidenceService->formatEvidencePayload($evidence))
             ->values();
 
         return [
+            'assigned_objective_ids' => $assignedObjectiveIds,
+            'objectives' => $objectives,
+            'assigned_activity_ids' => $assignedActivityIds,
+            'evidences' => $evidences,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function buildShowData(MstEval $evaluation, User $user): array
+    {
+        $assignment = $this->findAssignment($evaluation, $user);
+        if (! $assignment || $assignment->objectiveIds() === []) {
+            throw new AuthorizationException('Anda tidak memiliki penugasan Self-Assessment pada assessment ini.');
+        }
+
+        $context = $this->loadAssignedWorkspaceContext($evaluation, $assignment);
+        $assignedObjectiveIds = $context['assigned_objective_ids'];
+        $objectives = $context['objectives'];
+        $assignedActivityIds = $context['assigned_activity_ids'];
+        $canManageSelfAssessment = $evaluation->status !== 'finished';
+
+        return [
             'objectives' => $objectives,
             'allObjectives' => $objectives,
             'evalId' => $evaluation->eval_id,
             'evaluation' => $evaluation,
-            'evidences' => $evidences,
+            'evidences' => $context['evidences'],
             'targetCapabilityMap' => $this->targetCapabilities->fetchTargetCapabilities($evaluation),
             'allScopes' => collect(),
             'activeScope' => null,
@@ -91,6 +127,7 @@ class SelfAssessmentWorkspaceService
             'isSelfAssessmentMode' => true,
             'selfAssessmentAssignment' => $assignment,
             'assignedGamoIds' => $assignedObjectiveIds,
+            'assessorActivityNotes' => $this->loadAssessorActivityNotes($evaluation, $assignedActivityIds),
             'assessmentSaveUrl' => route('assessment.self-assessment.save', $evaluation->encrypted_id),
             'assessmentLoadUrl' => route('assessment.self-assessment.load', $evaluation->encrypted_id),
             'selfAssessmentSubmitUrl' => route('assessment.self-assessment.submit', $evaluation->encrypted_id),
@@ -220,5 +257,29 @@ class SelfAssessmentWorkspaceService
 
             return $assignment->fresh(['gamos', 'entries']);
         });
+    }
+
+    /**
+     * Load read-only official assessor notes per activity limited to the auditee's assigned GAMOs.
+     *
+     * @param  list<int>  $assignedActivityIds
+     * @return array<int, string>
+     */
+    private function loadAssessorActivityNotes(MstEval $evaluation, array $assignedActivityIds): array
+    {
+        if ($assignedActivityIds === []) {
+            return [];
+        }
+
+        return TrsActivityeval::query()
+            ->where('eval_id', $evaluation->eval_id)
+            ->whereIn('activity_id', $assignedActivityIds)
+            ->get(['activity_id', 'notes'])
+            ->mapWithKeys(function (TrsActivityeval $row): array {
+                $note = TrsActivityeval::extractNoteText($row->notes);
+
+                return $note !== null ? [(int) $row->activity_id => $note] : [];
+            })
+            ->all();
     }
 }
