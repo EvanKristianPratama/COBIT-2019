@@ -75,28 +75,41 @@ class AssessmentRatingService
 
     public function extractAchievedRating($activityData, string $activityId): string
     {
+        return $this->extractAchievedRatingOrNull($activityData, $activityId) ?? 'N';
+    }
+
+    /**
+     * Extract explicit activity rating ('N'|'P'|'L'|'F'), or null when unrated.
+     */
+    public function extractAchievedRatingOrNull($activityData, int|string $activityId): ?string
+    {
+        $raw = null;
+
         if ($activityData instanceof \Illuminate\Support\Collection) {
-            $activity = $activityData->get($activityId);
-
-            return (string) ($activity?->level_achieved ?? 'N');
-        }
-
-        if (is_array($activityData) && array_key_exists($activityId, $activityData)) {
-            $activity = $activityData[$activityId];
-
-            if (is_array($activity)) {
-                return (string) ($activity['level_achieved'] ?? 'N');
+            $activity = $activityData->get($activityId) ?? $activityData->get((int) $activityId) ?? $activityData->get((string) $activityId);
+            $raw = is_array($activity) ? ($activity['level_achieved'] ?? null) : ($activity?->level_achieved ?? null);
+        } elseif (is_array($activityData)) {
+            $key = array_key_exists($activityId, $activityData)
+                ? $activityId
+                : (array_key_exists((int) $activityId, $activityData) ? (int) $activityId : (string) $activityId);
+            if (array_key_exists($key, $activityData)) {
+                $activity = $activityData[$key];
+                if (is_array($activity)) {
+                    $raw = $activity['level_achieved'] ?? null;
+                } elseif (is_object($activity)) {
+                    $raw = $activity->level_achieved ?? null;
+                }
             }
-
-            if (is_object($activity)) {
-                return (string) ($activity->level_achieved ?? 'N');
-            }
+        } elseif ($activityData instanceof \ArrayAccess && isset($activityData[$activityId])) {
+            $raw = $activityData[$activityId]['level_achieved'] ?? null;
         }
 
-        if ($activityData instanceof \ArrayAccess && isset($activityData[$activityId])) {
-            return (string) ($activityData[$activityId]['level_achieved'] ?? 'N');
+        if ($raw === null) {
+            return null;
         }
 
-        return 'N';
+        $normalized = strtoupper(trim((string) $raw));
+
+        return $normalized !== '' ? $normalized : null;
     }
 }

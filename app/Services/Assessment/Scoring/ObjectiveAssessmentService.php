@@ -17,6 +17,139 @@ class ObjectiveAssessmentService
     }
 
     /**
+     * Group unique activities of an objective by COBIT capability level (2..5).
+     *
+     * @return array{activities_by_level: array<int, list<object>>, levels_found: list<int>}
+     */
+    private function groupActivitiesByLevel($obj): array
+    {
+        $activitiesByLevel = [2 => [], 3 => [], 4 => [], 5 => []];
+        $allLevelsFound = [];
+        $seenActivityIds = [];
+
+        foreach ($obj->practices as $p) {
+            if (! $p->activities) {
+                continue;
+            }
+            foreach ($p->activities as $a) {
+                $activityId = (int) ($a->activity_id ?? 0);
+                if ($activityId > 0 && isset($seenActivityIds[$activityId])) {
+                    continue;
+                }
+                $lvl = (int) ($a->capability_lvl ?? $a->capability_level ?? 0);
+                if ($lvl >= 2 && $lvl <= 5) {
+                    if ($activityId > 0) {
+                        $seenActivityIds[$activityId] = true;
+                    }
+                    $activitiesByLevel[$lvl][] = $a;
+                    $allLevelsFound[] = $lvl;
+                }
+            }
+        }
+
+        return [
+            'activities_by_level' => $activitiesByLevel,
+            'levels_found' => array_values(array_unique($allLevelsFound)),
+        ];
+    }
+
+    /**
+     * Calculate per-GAMO rating progress across unlocked COBIT capability levels.
+     *
+     * @return array{
+     *     objective_id: string,
+     *     unlocked_rated_count: int,
+     *     unlocked_total_activities: int,
+     *     total_activities: int,
+     *     percent: int,
+     *     status: string,
+     *     status_label: string,
+     *     unlocked_levels: list<int>
+     * }
+     */
+    public function calculateUnlockedProgress($obj, $activityData): array
+    {
+        $objectiveId = strtoupper(trim((string) ($obj->objective_id ?? '')));
+        $grouped = $this->groupActivitiesByLevel($obj);
+        $activitiesByLevel = $grouped['activities_by_level'];
+        $allLevelsFound = $grouped['levels_found'];
+
+        if ($allLevelsFound === []) {
+            return [
+                'objective_id' => $objectiveId,
+                'unlocked_rated_count' => 0,
+                'unlocked_total_activities' => 0,
+                'total_activities' => 0,
+                'percent' => 0,
+                'status' => 'not_started',
+                'status_label' => 'Belum Dinilai',
+                'unlocked_levels' => [],
+            ];
+        }
+
+        $totalActivities = array_sum(array_map('count', $activitiesByLevel));
+        $minLevel = min($allLevelsFound);
+        $unlockedRatedCount = 0;
+        $unlockedTotalActivities = 0;
+        $unlockedLevels = [];
+
+        for ($level = $minLevel; $level <= 5; $level++) {
+            $acts = $activitiesByLevel[$level] ?? [];
+            if ($acts === []) {
+                // Match frontend lock rule: missing previous level leaves subsequent levels locked.
+                break;
+            }
+
+            $levelTotal = count($acts);
+            $levelRated = 0;
+            $levelSum = 0.0;
+
+            foreach ($acts as $act) {
+                $rating = $this->ratingService->extractAchievedRatingOrNull($activityData, (string) $act->activity_id);
+                if ($rating !== null && in_array($rating, ['N', 'P', 'L', 'F'], true)) {
+                    $levelRated++;
+                    $levelSum += $this->ratingService->getRatingNumericValue($rating);
+                }
+            }
+
+            $unlockedTotalActivities += $levelTotal;
+            $unlockedRatedCount += $levelRated;
+            $unlockedLevels[] = $level;
+
+            $levelScore = $levelSum / $levelTotal;
+            if ($this->ratingService->getScoreLetter($levelScore) !== 'F') {
+                break;
+            }
+        }
+
+        $percent = $unlockedTotalActivities > 0
+            ? (int) round(min(100, ($unlockedRatedCount / $unlockedTotalActivities) * 100))
+            : 0;
+
+        if ($unlockedTotalActivities > 0 && $unlockedRatedCount >= $unlockedTotalActivities) {
+            $status = 'complete';
+            $statusLabel = 'Selesai';
+        } elseif ($unlockedRatedCount > 0) {
+            $status = 'in_progress';
+            $statusLabel = 'Sebagian';
+        } else {
+            $status = 'not_started';
+            $statusLabel = 'Belum Dinilai';
+        }
+
+        return [
+            'objective_id' => $objectiveId,
+            'unlocked_rated_count' => $unlockedRatedCount,
+            'unlocked_total_activities' => $unlockedTotalActivities,
+            'total_activities' => $totalActivities,
+            'percent' => $percent,
+            'status' => $status,
+            'status_label' => $statusLabel,
+            'unlocked_levels' => $unlockedLevels,
+        ];
+    }
+
+    /**
      * @return array{
      *     final_level:int,
      *     final_score:float,
@@ -31,20 +164,9 @@ class ObjectiveAssessmentService
      */
     public function calculateObjectiveAssessmentMetrics($obj, $activityData): array
     {
-        $activitiesByLevel = [2 => [], 3 => [], 4 => [], 5 => []];
-        $allLevelsFound = [];
-
-        foreach ($obj->practices as $p) {
-            if ($p->activities) {
-                foreach ($p->activities as $a) {
-                    $lvl = (int) ($a->capability_lvl ?? $a->capability_level ?? 0);
-                    if ($lvl >= 2 && $lvl <= 5) {
-                        $activitiesByLevel[$lvl][] = $a;
-                        $allLevelsFound[] = $lvl;
-                    }
-                }
-            }
-        }
+        $grouped = $this->groupActivitiesByLevel($obj);
+        $activitiesByLevel = $grouped['activities_by_level'];
+        $allLevelsFound = $grouped['levels_found'];
 
         if (empty($allLevelsFound)) {
             return [

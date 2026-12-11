@@ -197,7 +197,23 @@
                             @endunless
                         </div>
                         <div id="objective-filter-wrapper" class="objective-filter-wrapper" style="display: none;">
-                            <div class="objective-filter-tabs" id="objective-filter-tabs" role="tablist"></div>
+                            <div class="gamo-tracker-header">
+                                <div class="gamo-tracker-summary" id="gamo-tracker-summary" aria-live="polite">
+                                    Progres GAMO: 0/0 selesai
+                                </div>
+                                <div class="gamo-progress-legend" aria-label="Keterangan warna progres GAMO">
+                                    <span class="gamo-legend-item">
+                                        <span class="gamo-progress-dot gamo-dot-not-started" aria-hidden="true"></span>Belum
+                                    </span>
+                                    <span class="gamo-legend-item">
+                                        <span class="gamo-progress-dot gamo-dot-in-progress" aria-hidden="true"></span>Sebagian
+                                    </span>
+                                    <span class="gamo-legend-item">
+                                        <span class="gamo-progress-dot gamo-dot-complete" aria-hidden="true"></span>Selesai
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="objective-filter-tabs" id="objective-filter-tabs" role="tablist" aria-label="Filter dan progres per GAMO"></div>
                         </div>
                     </div>
                 </div>
@@ -211,18 +227,30 @@
                                 </div>
                                 <div class="small">
                                     Anda mengisi Rating (N/P/L/F), Evidence, dan Notes hanya untuk GAMO yang ditugaskan oleh Assessor. Jawaban Anda menjadi masukan bagi Assessor dan tidak langsung mengubah nilai resmi:
-                                    @foreach(($assignedGamoIds ?? []) as $assignedGamoId)
-                                        <span class="badge bg-primary me-1">{{ $assignedGamoId }}</span>
-                                    @endforeach
+                                    <div class="d-inline-flex flex-wrap gap-1 align-items-center mt-1">
+                                        @foreach(($assignedGamoIds ?? []) as $assignedGamoId)
+                                            <button type="button"
+                                                class="gamo-progress-pill gamo-status-not-started js-jump-gamo-btn"
+                                                data-gamo-badge="{{ $assignedGamoId }}"
+                                                data-jump-gamo="{{ $assignedGamoId }}"
+                                                title="{{ $assignedGamoId }}: 0/0 activity pada level terbuka — Belum Dinilai">
+                                                <span class="gamo-progress-dot" aria-hidden="true"></span>
+                                                <span class="gamo-progress-code">{{ $assignedGamoId }}</span>
+                                                <span class="gamo-progress-count">0/0</span>
+                                            </button>
+                                        @endforeach
+                                    </div>
                                     @if($selfAssignment?->assessor_note)
                                         <div class="mt-2"><strong>Catatan Assessor:</strong> {{ $selfAssignment->assessor_note }}</div>
                                     @endif
                                 </div>
                             </div>
                             <div class="d-flex flex-wrap align-items-center gap-2">
-                                <div class="form-check form-switch m-0 bg-white px-3 py-1 rounded border">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="toggle-auditor-column" checked>
-                                    <label class="form-check-label small fw-semibold text-dark" for="toggle-auditor-column">Tampilkan kolom auditor</label>
+                                <div class="bg-white px-3 py-1 rounded border d-inline-flex align-items-center">
+                                    <div class="form-check form-switch m-0 d-flex align-items-center">
+                                        <input class="form-check-input mt-0" type="checkbox" role="switch" id="toggle-auditor-column" checked>
+                                        <label class="form-check-label small fw-semibold text-dark ms-2" for="toggle-auditor-column">Tampilkan kolom auditor</label>
+                                    </div>
                                 </div>
                                 @if (method_exists($evaluation, 'isConfirmationOpen') && $evaluation->isConfirmationOpen())
                                     <a href="{{ route('assessment.confirmation.show', $evaluation->encrypted_id) }}" class="btn btn-sm btn-success fw-semibold">
@@ -326,10 +354,23 @@
                                 </div>
                             </div>
                             <div class="collapse show" id="auditee-board-body">
-                            <p class="small text-muted mt-2 mb-2">
-                                Jawaban auditee bersifat masukan gabungan. Lihat seluruh jawaban di kolom <strong>Jawaban Auditee</strong> pada tiap activity,
-                                klik nama evidence atau tombol <strong>Lihat</strong> untuk membuka detail &amp; pratinjau dokumen, lalu klik <strong>Pakai</strong> untuk menyalin ke form resmi sebelum klik <strong>Save</strong>.
-                            </p>
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2 mb-2">
+                                <p class="small text-muted mb-0">
+                                    Jawaban auditee bersifat masukan gabungan. Lihat seluruh jawaban di kolom <strong>Jawaban Auditee</strong> pada tiap activity,
+                                    klik nama evidence atau tombol <strong>Lihat</strong> untuk membuka detail &amp; pratinjau dokumen, lalu klik <strong>Pakai</strong> untuk menyalin ke form resmi sebelum klik <strong>Save</strong>.
+                                </p>
+                                <div class="gamo-progress-legend" aria-label="Keterangan warna progres per GAMO">
+                                    <span class="gamo-legend-item">
+                                        <span class="gamo-progress-dot gamo-dot-not-started" aria-hidden="true"></span>Belum
+                                    </span>
+                                    <span class="gamo-legend-item">
+                                        <span class="gamo-progress-dot gamo-dot-in-progress" aria-hidden="true"></span>Sebagian
+                                    </span>
+                                    <span class="gamo-legend-item">
+                                        <span class="gamo-progress-dot gamo-dot-complete" aria-hidden="true"></span>Selesai
+                                    </span>
+                                </div>
+                            </div>
                             <div class="table-responsive" tabindex="0" role="region" aria-labelledby="auditee-board-title">
                                 <table class="table table-sm align-middle mb-0 auditee-board-table">
                                     <thead>
@@ -349,8 +390,12 @@
                                         @endphp
                                         @foreach (($auditeeBoard['auditees'] ?? []) as $auditee)
                                             @php
-                                                $auditeeTotal = max(0, (int) $auditee['total_activities']);
-                                                $auditeePercent = $auditeeTotal > 0 ? (int) round(($auditee['rated_count'] / $auditeeTotal) * 100) : 0;
+                                                $auditeeTotal = max(0, (int) ($auditee['unlocked_total_activities'] ?? $auditee['total_activities']));
+                                                $auditeeRated = max(0, (int) ($auditee['unlocked_rated_count'] ?? $auditee['rated_count']));
+                                                $auditeePercent = $auditeeTotal > 0 ? (int) round(min(100, ($auditeeRated / $auditeeTotal) * 100)) : 0;
+                                                $auditeeBarClass = $auditeeTotal > 0 && $auditeeRated >= $auditeeTotal
+                                                    ? 'bg-success'
+                                                    : ($auditeeRated > 0 ? 'bg-warning' : 'bg-secondary');
                                                 $auditeeConfirm = $confirmByAssignment->get($auditee['assignment_id']);
                                             @endphp
                                             <tr>
@@ -364,15 +409,51 @@
                                                     </div>
                                                 </td>
                                                 <td>
-                                                    @foreach ($auditee['objective_ids'] as $auditeeGamo)
-                                                        <span class="badge bg-light text-primary border me-1 mb-1">{{ $auditeeGamo }}</span>
-                                                    @endforeach
+                                                    <div class="d-flex flex-wrap gap-1 align-items-center">
+                                                        @foreach ($auditee['objective_ids'] as $auditeeGamo)
+                                                            @php
+                                                                $gamoStat = $auditee['gamo_progress'][$auditeeGamo] ?? [
+                                                                    'unlocked_rated_count' => 0,
+                                                                    'unlocked_total_activities' => 0,
+                                                                    'percent' => 0,
+                                                                    'status' => 'not_started',
+                                                                    'status_label' => 'Belum Dinilai',
+                                                                    'unlocked_levels' => [],
+                                                                ];
+                                                                $gamoStatus = $gamoStat['status'] ?? 'not_started';
+                                                                $gamoClass = match ($gamoStatus) {
+                                                                    'complete' => 'gamo-status-complete',
+                                                                    'in_progress' => 'gamo-status-in-progress',
+                                                                    default => 'gamo-status-not-started',
+                                                                };
+                                                                $gamoRated = (int) ($gamoStat['unlocked_rated_count'] ?? 0);
+                                                                $gamoTotal = (int) ($gamoStat['unlocked_total_activities'] ?? 0);
+                                                                $gamoPercent = (int) ($gamoStat['percent'] ?? 0);
+                                                                $levelsText = ! empty($gamoStat['unlocked_levels'])
+                                                                    ? 'Level ' . implode(', ', $gamoStat['unlocked_levels'])
+                                                                    : 'Level terbuka';
+                                                                $gamoTooltip = "{$auditeeGamo}: {$gamoRated}/{$gamoTotal} activity ({$gamoPercent}%) pada {$levelsText} — {$gamoStat['status_label']}";
+                                                            @endphp
+                                                            <button type="button"
+                                                                class="gamo-progress-pill {{ $gamoClass }} js-jump-gamo-btn"
+                                                                data-jump-gamo="{{ $auditeeGamo }}"
+                                                                title="{{ $gamoTooltip }}"
+                                                                aria-label="{{ $gamoTooltip }}">
+                                                                <span class="gamo-progress-dot" aria-hidden="true"></span>
+                                                                <span class="gamo-progress-code">{{ $auditeeGamo }}</span>
+                                                                <span class="gamo-progress-count">{{ $gamoRated }}/{{ $gamoTotal }}@if ($gamoStatus === 'complete') ✓@endif</span>
+                                                            </button>
+                                                        @endforeach
+                                                    </div>
                                                 </td>
                                                 <td>
-                                                    <div class="small mb-1">{{ $auditee['rated_count'] }} / {{ $auditeeTotal }} activity</div>
+                                                    <div class="d-flex justify-content-between align-items-center small mb-1">
+                                                        <span>{{ $auditeeRated }} / {{ $auditeeTotal }} activity</span>
+                                                        <span class="fw-semibold text-muted">{{ $auditeePercent }}%</span>
+                                                    </div>
                                                     <div class="progress" style="height: 6px;" role="progressbar" aria-label="Progres rating {{ $auditee['name'] }}"
                                                         aria-valuenow="{{ $auditeePercent }}" aria-valuemin="0" aria-valuemax="100">
-                                                        <div class="progress-bar" style="width: {{ $auditeePercent }}%;"></div>
+                                                        <div class="progress-bar {{ $auditeeBarClass }}" style="width: {{ $auditeePercent }}%;"></div>
                                                     </div>
                                                 </td>
                                                 <td>
@@ -1083,8 +1164,15 @@
                                     <div class="objective-domain" data-translate>{{ $fullDomainName }}</div>
                                 </div>
                                 <div class="objective-stats text-end">
-                                    <div class="objective-stat">{{ $totalLevel2Activities }} activities</div>
-                                    <div class="capability-level-display mt-2">
+                                    <div class="objective-stat" id="objective-stat-{{ $objective->objective_id }}">{{ $totalLevel2Activities }} activities</div>
+                                    <div class="d-flex flex-wrap justify-content-end align-items-center gap-2 mt-2">
+                                        <span class="gamo-progress-pill gamo-status-not-started gamo-card-progress-badge"
+                                            id="gamo-progress-badge-{{ $objective->objective_id }}"
+                                            title="{{ $objective->objective_id }}: 0/{{ $totalLevel2Activities }} activity pada level terbuka — Belum Dinilai">
+                                            <span class="gamo-progress-dot" aria-hidden="true"></span>
+                                            <span class="gamo-progress-code">0/{{ $totalLevel2Activities }}</span>
+                                            <span class="gamo-progress-count">Belum Dinilai</span>
+                                        </span>
                                         <span class="capability-badge badge-level-1"
                                             id="capability-level-{{ $objective->objective_id }}">
                                             Level <span class="level-number">1</span>
@@ -1240,6 +1328,11 @@
                                                 <span class="level-pill">Level {{ $level }}</span>
                                                 <span class="level-section-subtext">{{ $levelActivities }}
                                                     activities</span>
+                                                <span class="gamo-progress-pill gamo-status-not-started level-progress-chip"
+                                                    id="level-progress-{{ $objective->objective_id }}-{{ $level }}">
+                                                    <span class="gamo-progress-dot" aria-hidden="true"></span>
+                                                    <span class="gamo-progress-count">0/{{ $levelActivities }}</span>
+                                                </span>
                                             </div>
                                             <div class="level-section-actions">
                                                 <span class="capability-score level-score-chip"
@@ -2118,7 +2211,11 @@
                 this.domainChartPill = null;
                 this.objectiveFilterWrapper = null;
                 this.objectiveFilterTabs = null;
+                this.gamoTrackerSummary = null;
                 this.domainObjectiveMap = {};
+                this.allObjectiveItems = [];
+                this.objectiveLevelsMeta = {};
+                this.objectiveProgressMap = {};
                 this.objectiveCards = [];
                 this.targetCapabilityMap = window.TARGET_CAPABILITY_MAP || {};
                 this.cache = {
@@ -3301,6 +3398,8 @@
                     // Update overall objective capability level
                     this.updateObjectiveCapabilityLevel(objectiveId);
                 });
+
+                this.updateAllGamoProgressUI();
             }
 
             resetAssessmentFields() {
@@ -3522,11 +3621,21 @@
             cacheObjectiveFilterElements() {
                 this.objectiveFilterWrapper = document.getElementById('objective-filter-wrapper');
                 this.objectiveFilterTabs = document.getElementById('objective-filter-tabs');
+                this.gamoTrackerSummary = document.getElementById('gamo-tracker-summary');
             }
 
             buildDomainObjectiveMap() {
                 this.objectiveCards = Array.from(document.querySelectorAll('.objective-card'));
                 this.domainObjectiveMap = {};
+                this.allObjectiveItems = [];
+                this.objectiveLevelsMeta = {};
+                this.objectiveProgressMap = {};
+
+                const domainOrder = this.config.domainOrder || ['EDM', 'APO', 'BAI', 'DSS', 'MEA'];
+                const domainRank = (domain) => {
+                    const idx = domainOrder.indexOf(domain);
+                    return idx === -1 ? domainOrder.length : idx;
+                };
 
                 this.objectiveCards.forEach(card => {
                     const domain = card.getAttribute('data-domain');
@@ -3537,14 +3646,29 @@
                         return;
                     }
 
+                    const item = {
+                        id: objectiveId,
+                        domain,
+                        name: objectiveName
+                    };
+
                     if (!this.domainObjectiveMap[domain]) {
                         this.domainObjectiveMap[domain] = [];
                     }
 
-                    this.domainObjectiveMap[domain].push({
-                        id: objectiveId,
-                        name: objectiveName
-                    });
+                    this.domainObjectiveMap[domain].push(item);
+                    this.allObjectiveItems.push(item);
+
+                    const levels = Array.from(card.querySelectorAll('.capability-level-section'))
+                        .map(section => {
+                            const level = parseInt(section.getAttribute('data-level'), 10);
+                            const total = section.querySelectorAll('.activity-rating-select').length;
+                            return Number.isFinite(level) ? { level, total } : null;
+                        })
+                        .filter(Boolean)
+                        .sort((a, b) => a.level - b.level);
+
+                    this.objectiveLevelsMeta[objectiveId] = levels;
                 });
 
                 Object.keys(this.domainObjectiveMap).forEach(domainKey => {
@@ -3552,6 +3676,255 @@
                         numeric: true
                     }));
                 });
+
+                this.allObjectiveItems.sort((a, b) => {
+                    const rankDiff = domainRank(a.domain) - domainRank(b.domain);
+                    if (rankDiff !== 0) {
+                        return rankDiff;
+                    }
+                    return a.id.localeCompare(b.id, undefined, { numeric: true });
+                });
+            }
+
+            getProgressStatusMeta(rated, total) {
+                const safeTotal = Math.max(0, Number(total) || 0);
+                const safeRated = Math.max(0, Number(rated) || 0);
+                const percent = safeTotal > 0 ? Math.round(Math.min(100, (safeRated / safeTotal) * 100)) : 0;
+
+                if (safeTotal > 0 && safeRated >= safeTotal) {
+                    return {
+                        status: 'complete',
+                        statusLabel: 'Selesai',
+                        statusClass: 'gamo-status-complete',
+                        percent
+                    };
+                }
+                if (safeRated > 0) {
+                    return {
+                        status: 'in_progress',
+                        statusLabel: 'Sebagian',
+                        statusClass: 'gamo-status-in-progress',
+                        percent
+                    };
+                }
+                return {
+                    status: 'not_started',
+                    statusLabel: 'Belum Dinilai',
+                    statusClass: 'gamo-status-not-started',
+                    percent
+                };
+            }
+
+            calculateObjectiveProgress(objectiveId) {
+                const levelsMeta = this.objectiveLevelsMeta?.[objectiveId] || [];
+                if (!levelsMeta.length) {
+                    return {
+                        objectiveId,
+                        rated: 0,
+                        total: 0,
+                        allTotal: 0,
+                        unlockedLevels: [],
+                        perLevel: {},
+                        ...this.getProgressStatusMeta(0, 0)
+                    };
+                }
+
+                let unlocked = true;
+                let unlockedRated = 0;
+                let unlockedTotal = 0;
+                let allTotal = 0;
+                const unlockedLevels = [];
+                const perLevel = {};
+
+                levelsMeta.forEach(({ level, total }, index) => {
+                    allTotal += total;
+                    if (index > 0 && level !== levelsMeta[index - 1].level + 1) {
+                        unlocked = false;
+                    }
+
+                    const levelData = this.levelScores[objectiveId]?.[level];
+                    const rated = Object.keys(levelData?.activities || {}).length;
+                    const letter = levelData?.letter || 'N';
+                    const isLocked = index > 0 && !unlocked;
+
+                    perLevel[level] = {
+                        level,
+                        total,
+                        rated: isLocked ? 0 : rated,
+                        locked: isLocked
+                    };
+
+                    if (isLocked) {
+                        return;
+                    }
+
+                    unlockedLevels.push(level);
+                    unlockedTotal += total;
+                    unlockedRated += rated;
+                    unlocked = letter === 'F';
+                });
+
+                return {
+                    objectiveId,
+                    rated: unlockedRated,
+                    total: unlockedTotal,
+                    allTotal,
+                    unlockedLevels,
+                    perLevel,
+                    ...this.getProgressStatusMeta(unlockedRated, unlockedTotal)
+                };
+            }
+
+            buildProgressTooltip(objectiveId, progress) {
+                const levelsText = progress.unlockedLevels.length
+                    ? `Level ${progress.unlockedLevels.join(', ')}`
+                    : 'Level terbuka';
+                return `${objectiveId}: ${progress.rated}/${progress.total} activity (${progress.percent}%) pada ${levelsText} — ${progress.statusLabel}`;
+            }
+
+            applyProgressPillState(element, code, progress, { countSuffix = '', showStatusText = false } = {}) {
+                if (!element || !progress) {
+                    return;
+                }
+                element.classList.remove('gamo-status-not-started', 'gamo-status-in-progress', 'gamo-status-complete');
+                element.classList.add(progress.statusClass);
+
+                const codeEl = element.querySelector('.gamo-progress-code');
+                const countEl = element.querySelector('.gamo-progress-count');
+                const checkMark = progress.status === 'complete' ? ' ✓' : '';
+
+                if (showStatusText) {
+                    if (codeEl) {
+                        codeEl.textContent = `${progress.rated}/${progress.total}`;
+                    }
+                    if (countEl) {
+                        countEl.textContent = `${progress.statusLabel} (${progress.percent}%)${checkMark}`;
+                    }
+                } else {
+                    if (codeEl && code) {
+                        codeEl.textContent = code;
+                    }
+                    if (countEl) {
+                        countEl.textContent = `${progress.rated}/${progress.total}${countSuffix}${checkMark}`;
+                    }
+                }
+
+                const tooltip = this.buildProgressTooltip(code || progress.objectiveId, progress);
+                element.setAttribute('title', tooltip);
+                element.setAttribute('aria-label', tooltip);
+            }
+
+            updateObjectiveProgress(objectiveId, { skipAggregateRefresh = false } = {}) {
+                if (!objectiveId) {
+                    return null;
+                }
+                const progress = this.calculateObjectiveProgress(objectiveId);
+                this.objectiveProgressMap[objectiveId] = progress;
+
+                const cardBadge = document.getElementById(`gamo-progress-badge-${objectiveId}`);
+                if (cardBadge) {
+                    this.applyProgressPillState(cardBadge, objectiveId, progress, { showStatusText: true });
+                }
+
+                const statEl = document.getElementById(`objective-stat-${objectiveId}`);
+                if (statEl) {
+                    statEl.textContent = progress.allTotal > progress.total
+                        ? `${progress.total} activities terbuka · ${progress.allTotal} total`
+                        : `${progress.total} activities`;
+                }
+
+                Object.values(progress.perLevel).forEach(lvlStat => {
+                    const chip = document.getElementById(`level-progress-${objectiveId}-${lvlStat.level}`);
+                    if (!chip) return;
+                    chip.classList.remove('gamo-status-not-started', 'gamo-status-in-progress', 'gamo-status-complete');
+                    const countEl = chip.querySelector('.gamo-progress-count');
+                    if (lvlStat.locked) {
+                        chip.classList.add('gamo-status-not-started');
+                        if (countEl) countEl.textContent = 'Terkunci';
+                        chip.setAttribute('title', `Level ${lvlStat.level} terkunci sampai level sebelumnya mencapai Fully (F)`);
+                    } else {
+                        const lvlMeta = this.getProgressStatusMeta(lvlStat.rated, lvlStat.total);
+                        chip.classList.add(lvlMeta.statusClass);
+                        const suffix = lvlMeta.status === 'complete' ? ' ✓' : '';
+                        if (countEl) countEl.textContent = `${lvlStat.rated}/${lvlStat.total}${suffix}`;
+                        chip.setAttribute('title', `Level ${lvlStat.level}: ${lvlStat.rated}/${lvlStat.total} activity dinilai (${lvlMeta.percent}%)`);
+                    }
+                });
+
+                document.querySelectorAll(`[data-gamo-badge="${objectiveId}"]`).forEach(badge => {
+                    this.applyProgressPillState(badge, objectiveId, progress);
+                });
+
+                if (this.objectiveFilterTabs) {
+                    const tabBtn = this.objectiveFilterTabs.querySelector(`.objective-filter-tab[data-objective="${objectiveId}"]`);
+                    if (tabBtn) {
+                        this.applyProgressPillState(tabBtn, objectiveId, progress);
+                    }
+                }
+
+                if (!skipAggregateRefresh) {
+                    this.updateGamoTrackerSummary();
+                }
+
+                return progress;
+            }
+
+            updateAllGamoProgressUI() {
+                (this.allObjectiveItems || []).forEach(item => {
+                    this.updateObjectiveProgress(item.id, { skipAggregateRefresh: true });
+                });
+                this.updateGamoTrackerSummary();
+            }
+
+            summarizeDomainItems(items) {
+                let totalGamos = items.length;
+                let completedGamos = 0;
+                let startedGamos = 0;
+                let ratedActivities = 0;
+                let totalActivities = 0;
+
+                items.forEach(item => {
+                    const progress = this.objectiveProgressMap[item.id] || this.calculateObjectiveProgress(item.id);
+                    ratedActivities += progress.rated;
+                    totalActivities += progress.total;
+                    if (progress.status === 'complete') {
+                        completedGamos++;
+                    } else if (progress.status === 'in_progress') {
+                        startedGamos++;
+                    }
+                });
+
+                let statusClass = 'gamo-status-not-started';
+                if (totalGamos > 0 && completedGamos >= totalGamos) {
+                    statusClass = 'gamo-status-complete';
+                } else if (completedGamos > 0 || startedGamos > 0 || ratedActivities > 0) {
+                    statusClass = 'gamo-status-in-progress';
+                }
+
+                return {
+                    totalGamos,
+                    completedGamos,
+                    startedGamos,
+                    ratedActivities,
+                    totalActivities,
+                    statusClass
+                };
+            }
+
+            updateGamoTrackerSummary() {
+                if (!this.gamoTrackerSummary) {
+                    return;
+                }
+                const domain = this.activeDomainFilter;
+                if (domain === 'recap' || domain === 'diagram') {
+                    return;
+                }
+                const items = domain === 'all'
+                    ? (this.allObjectiveItems || [])
+                    : (this.domainObjectiveMap[domain] || []);
+                const summary = this.summarizeDomainItems(items);
+                const scopeLabel = domain === 'all' ? 'GAMO' : `GAMO ${domain}`;
+                this.gamoTrackerSummary.textContent = `Progres ${scopeLabel}: ${summary.completedGamos}/${summary.totalGamos} selesai · ${summary.ratedActivities}/${summary.totalActivities} activity`;
             }
 
             renderObjectiveFilterTabs(domain) {
@@ -3559,8 +3932,11 @@
                     return;
                 }
 
-                if (domain === 'all' || domain === 'recap' || domain === 'diagram' || !this.domainObjectiveMap[
-                        domain] || this.domainObjectiveMap[domain].length === 0) {
+                const objectives = domain === 'all'
+                    ? (this.allObjectiveItems || [])
+                    : (this.domainObjectiveMap[domain] || []);
+
+                if (domain === 'recap' || domain === 'diagram' || objectives.length === 0) {
                     this.objectiveFilterWrapper.style.display = 'none';
                     this.objectiveFilterTabs.innerHTML = '';
                     this.activeObjectiveFilter = 'all';
@@ -3570,38 +3946,118 @@
                 this.objectiveFilterWrapper.style.display = 'block';
                 this.activeObjectiveFilter = 'all';
 
-                const objectives = this.domainObjectiveMap[domain];
+                const allLabel = domain === 'all'
+                    ? `Semua (${objectives.length})`
+                    : `Semua ${this.escapeHtml(domain)} (${objectives.length})`;
+
                 const tabsHtml = [
-                    `<button type="button" class="objective-filter-tab active" data-objective="all">
-                All
-            </button>`
+                    `<button type="button" class="objective-filter-tab objective-filter-tab-all active" data-objective="all" role="tab" aria-selected="true" tabindex="0">
+                        ${allLabel}
+                    </button>`
                 ];
 
                 objectives.forEach(obj => {
                     const safeCode = this.escapeHtml(obj.id);
+                    const progress = this.objectiveProgressMap[obj.id] || this.calculateObjectiveProgress(obj.id);
+                    this.objectiveProgressMap[obj.id] = progress;
+                    const tooltip = this.escapeHtml(this.buildProgressTooltip(obj.id, progress));
+                    const checkMark = progress.status === 'complete' ? ' ✓' : '';
                     tabsHtml.push(`
-                <button type="button" class="objective-filter-tab" data-objective="${safeCode}">
-                    ${safeCode}
-                </button>
-            `);
+                        <button type="button"
+                            class="objective-filter-tab gamo-progress-pill ${progress.statusClass}"
+                            data-objective="${safeCode}"
+                            role="tab"
+                            aria-selected="false"
+                            tabindex="-1"
+                            title="${tooltip}"
+                            aria-label="${tooltip}">
+                            <span class="gamo-progress-dot" aria-hidden="true"></span>
+                            <span class="gamo-progress-code">${safeCode}</span>
+                            <span class="gamo-progress-count">${progress.rated}/${progress.total}${checkMark}</span>
+                        </button>
+                    `);
                 });
 
                 this.objectiveFilterTabs.innerHTML = tabsHtml.join('');
-                const buttons = this.objectiveFilterTabs.querySelectorAll('.objective-filter-tab');
+                const buttons = Array.from(this.objectiveFilterTabs.querySelectorAll('.objective-filter-tab'));
 
-                buttons.forEach(button => {
-                    button.addEventListener('click', () => {
-                        buttons.forEach(btn => btn.classList.remove('active'));
-                        button.classList.add('active');
-                        const objectiveId = button.getAttribute('data-objective');
-                        this.applyObjectiveFilter(objectiveId);
+                const activateTab = (button) => {
+                    buttons.forEach(btn => {
+                        const isSelected = btn === button;
+                        btn.classList.toggle('active', isSelected);
+                        btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+                        btn.setAttribute('tabindex', isSelected ? '0' : '-1');
+                    });
+                    button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                    const objectiveId = button.getAttribute('data-objective');
+                    this.applyObjectiveFilter(objectiveId);
+                };
+
+                buttons.forEach((button, index) => {
+                    button.addEventListener('click', () => activateTab(button));
+                    button.addEventListener('keydown', (event) => {
+                        let nextIndex = null;
+                        if (event.key === 'ArrowRight') nextIndex = (index + 1) % buttons.length;
+                        else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + buttons.length) % buttons.length;
+                        else if (event.key === 'Home') nextIndex = 0;
+                        else if (event.key === 'End') nextIndex = buttons.length - 1;
+                        if (nextIndex !== null) {
+                            event.preventDefault();
+                            buttons[nextIndex].focus();
+                            activateTab(buttons[nextIndex]);
+                        }
                     });
                 });
+
+                this.updateGamoTrackerSummary();
             }
 
             applyObjectiveFilter(objectiveId) {
                 this.activeObjectiveFilter = objectiveId || 'all';
                 this.updateObjectiveVisibility();
+            }
+
+            jumpToObjective(objectiveId) {
+                const targetId = String(objectiveId || '').trim().toUpperCase();
+                if (!targetId) return;
+
+                const card = this.objectiveCards.find(c => (c.getAttribute('data-objective-id') || '').toUpperCase() === targetId)
+                    || document.querySelector(`.objective-card[data-objective-id="${targetId}"]`);
+                if (!card) return;
+
+                const domain = card.getAttribute('data-domain') || 'all';
+                const domainTabs = document.querySelectorAll('.domain-tab');
+
+                if (this.activeDomainFilter === 'recap' || this.activeDomainFilter === 'diagram'
+                    || (this.activeDomainFilter !== 'all' && this.activeDomainFilter !== domain)) {
+                    this.activeDomainFilter = domain;
+                    domainTabs.forEach(btn => {
+                        btn.classList.toggle('active', btn.getAttribute('data-domain') === domain);
+                    });
+                    this.renderObjectiveFilterTabs(domain);
+                    this.updateDomainChart(domain);
+                }
+
+                this.activeObjectiveFilter = targetId;
+                if (this.objectiveFilterTabs) {
+                    const filterButtons = Array.from(this.objectiveFilterTabs.querySelectorAll('.objective-filter-tab'));
+                    filterButtons.forEach(btn => {
+                        const isMatch = (btn.getAttribute('data-objective') || '').toUpperCase() === targetId;
+                        btn.classList.toggle('active', isMatch);
+                        btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+                        btn.setAttribute('tabindex', isMatch ? '0' : '-1');
+                        if (isMatch) {
+                            btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                        }
+                    });
+                }
+
+                this.updateObjectiveVisibility();
+
+                const toolbar = document.getElementById('assessment-toolbar');
+                const offset = (toolbar ? toolbar.offsetHeight : 80) + 96;
+                const top = Math.max(0, card.getBoundingClientRect().top + window.scrollY - offset);
+                window.scrollTo({ top, behavior: 'smooth' });
             }
 
             updateObjectiveVisibility() {
@@ -4444,6 +4900,7 @@
                     }
                 }
 
+                this.updateAllGamoProgressUI();
                 this.updateDomainChart(this.activeDomainFilter);
             }
 
@@ -4471,6 +4928,7 @@
                     }
                 }
 
+                this.updateAllGamoProgressUI();
                 this.updateDomainChart(this.activeDomainFilter);
             }
 
@@ -4565,6 +5023,12 @@
 
                 this.renderObjectiveFilterTabs(this.activeDomainFilter);
                 this.updateObjectiveVisibility();
+
+                document.addEventListener('click', (event) => {
+                    const jumpBtn = event.target.closest('.js-jump-gamo-btn[data-jump-gamo]');
+                    if (!jumpBtn) return;
+                    this.jumpToObjective(jumpBtn.getAttribute('data-jump-gamo'));
+                });
             }
 
             setupAssessmentToggles() {
@@ -4620,6 +5084,7 @@
                         }
                         this.updateLevelCapability(objectiveId, level);
                         this.checkAllLevelLocks(objectiveId);
+                        this.updateObjectiveProgress(objectiveId);
                     });
                 });
 
@@ -7368,7 +7833,7 @@
             border-radius: 0.8rem;
             padding: 0.25rem 0.5rem 0.2rem;
             border: 1px solid #e1e6f5;
-            overflow-x: auto;
+            overflow: hidden;
             transition: box-shadow 0.2s ease, transform 0.2s ease, background-color 0.2s ease;
         }
 
@@ -7386,7 +7851,13 @@
             flex-wrap: nowrap;
             gap: 0.65rem;
             justify-content: flex-start;
-            min-width: max-content;
+            overflow-x: auto;
+            scrollbar-width: thin;
+        }
+
+        .domain-tabs > * {
+            flex: 0 0 auto;
+            white-space: nowrap;
         }
 
         .domain-tab {
@@ -7412,38 +7883,181 @@
         }
 
         .objective-filter-wrapper {
-            margin-top: 0.75rem;
-            padding-top: 0.35rem;
+            margin-top: 0.5rem;
+            padding-top: 0.45rem;
             border-top: 1px solid #dfe4f4;
+        }
+
+        .gamo-tracker-header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            margin-bottom: 0.3rem;
+        }
+
+        .gamo-tracker-summary {
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: #0f2b5c;
+        }
+
+        .gamo-progress-legend {
+            display: inline-flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.65rem;
+            font-size: 0.75rem;
+            color: #475569;
+            font-weight: 600;
+        }
+
+        .gamo-legend-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
         }
 
         .objective-filter-tabs {
             display: flex;
-            flex-wrap: wrap;
-            gap: 0.35rem;
+            flex-wrap: nowrap;
+            align-items: center;
+            gap: 0.4rem;
             overflow-x: auto;
+            padding: 0.25rem 0.2rem 0.45rem;
+            scrollbar-width: thin;
         }
 
         .objective-filter-tab {
-            border: none;
-            background: transparent;
-            color: #6a7091;
-            font-weight: 600;
-            font-size: 0.85rem;
-            letter-spacing: 0.04em;
-            padding: 0.35rem 0.65rem;
-            border-bottom: 2px solid transparent;
-            border-radius: 0;
-            transition: color 0.15s ease, border-color 0.15s ease;
+            position: relative;
+            flex: 0 0 auto;
         }
 
-        .objective-filter-tab:hover {
+        .objective-filter-tab-all {
+            border: 1px solid #cbd5e1;
+            background: #fff;
+            color: #0f2b5c;
+            font-weight: 700;
+            font-size: 0.76rem;
+            padding: 0.24rem 0.65rem;
+            border-radius: 999px;
+            line-height: 1.25;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: border-color 0.15s ease, background-color 0.15s ease;
+        }
+
+        .objective-filter-tab-all:hover {
+            border-color: #0f6ad9;
             color: #0c4fb5;
         }
 
         .objective-filter-tab.active {
-            color: #0f2b5c;
-            border-bottom-color: #0f6ad9;
+            border-color: #0f2b5c;
+            outline: 2px solid #0f2b5c;
+            outline-offset: 1px;
+        }
+
+        .objective-filter-tab.active::after {
+            content: "";
+            position: absolute;
+            left: 0.5rem;
+            right: 0.5rem;
+            bottom: -5px;
+            border-bottom: 3px solid #0f2b5c;
+            border-radius: 2px;
+        }
+
+        .gamo-progress-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.34rem;
+            padding: 0.24rem 0.6rem;
+            border-radius: 999px;
+            border: 1px solid #cbd5e1;
+            background-color: #f1f5f9;
+            color: #334155;
+            font-size: 0.76rem;
+            font-weight: 600;
+            line-height: 1.25;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease;
+        }
+
+        span.gamo-progress-pill {
+            cursor: default;
+        }
+
+        button.gamo-progress-pill:hover {
+            transform: translateY(-1px);
+            border-color: #0f2b5c;
+        }
+
+        .gamo-progress-pill:focus-visible,
+        .objective-filter-tab:focus-visible,
+        .domain-tab:focus-visible {
+            outline: 3px solid #0f6ad9;
+            outline-offset: 2px;
+        }
+
+        .gamo-progress-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            flex-shrink: 0;
+            background-color: #64748b;
+        }
+
+        .gamo-progress-code {
+            font-weight: 700;
+            letter-spacing: 0.02em;
+        }
+
+        .gamo-progress-count {
+            font-size: 0.72rem;
+            font-weight: 600;
+            opacity: 0.92;
+        }
+
+        .gamo-status-not-started {
+            background-color: #f1f5f9;
+            border-color: #cbd5e1;
+            color: #334155;
+        }
+
+        .gamo-status-not-started .gamo-progress-dot,
+        .gamo-dot-not-started {
+            background-color: #64748b;
+        }
+
+        .gamo-status-in-progress {
+            background-color: #fff3cd;
+            border-color: #eab308;
+            color: #664d03;
+        }
+
+        .gamo-status-in-progress .gamo-progress-dot,
+        .gamo-dot-in-progress {
+            background-color: #d97706;
+        }
+
+        .gamo-status-complete {
+            background-color: #d1f2e2;
+            border-color: #4ade80;
+            color: #0f5132;
+        }
+
+        .gamo-status-complete .gamo-progress-dot,
+        .gamo-dot-complete {
+            background-color: #15803d;
+        }
+
+        .gamo-card-progress-badge,
+        .level-progress-chip {
+            font-size: 0.75rem;
+            padding: 0.28rem 0.68rem;
         }
 
         @media (max-width: 991.98px) {

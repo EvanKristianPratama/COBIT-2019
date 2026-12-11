@@ -205,11 +205,30 @@ class SelfAssessmentReviewService
             }
 
             $entriesByActivity = $assignment->entries->toBase()->keyBy('activity_id');
+            $gamoProgress = [];
+            $unlockedRatedTotal = 0;
+            $unlockedActivitiesTotal = 0;
+
             foreach ($allowedObjectiveIds as $objectiveId) {
                 $objective = $objectivesById->get($objectiveId);
                 if (! $objective) {
+                    $gamoProgress[$objectiveId] = [
+                        'objective_id' => $objectiveId,
+                        'unlocked_rated_count' => 0,
+                        'unlocked_total_activities' => 0,
+                        'total_activities' => 0,
+                        'percent' => 0,
+                        'status' => 'not_started',
+                        'status_label' => 'Belum Dinilai',
+                        'unlocked_levels' => [],
+                    ];
                     continue;
                 }
+
+                $progress = $objectiveAssessment->calculateUnlockedProgress($objective, $entriesByActivity);
+                $gamoProgress[$objectiveId] = $progress;
+                $unlockedRatedTotal += $progress['unlocked_rated_count'];
+                $unlockedActivitiesTotal += $progress['unlocked_total_activities'];
 
                 $gamoScores[$objectiveId][] = $this->buildGamoScoreRow(
                     $index,
@@ -235,6 +254,9 @@ class SelfAssessmentReviewService
                 'rated_count' => $ratedCount,
                 'total_activities' => collect($allowedObjectiveIds)
                     ->sum(fn (string $objectiveId): int => count($activityIdsByObjective[$objectiveId] ?? [])),
+                'unlocked_rated_count' => $unlockedRatedTotal,
+                'unlocked_total_activities' => $unlockedActivitiesTotal,
+                'gamo_progress' => $gamoProgress,
             ];
         }
 

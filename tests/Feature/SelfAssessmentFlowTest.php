@@ -707,6 +707,83 @@ class SelfAssessmentFlowTest extends TestCase
             ->assertDontSee('Scope Beta');
     }
 
+    public function test_per_gamo_progress_colors_track_unlocked_levels_in_auditee_board_and_assessment_workspace(): void
+    {
+        $assessor = $this->makeUser('assessor@example.com', UserRole::User, UserAccessProfile::Assessor, [1]);
+        $auditeeA = $this->makeUser('auditee.alpha@example.com', UserRole::User, UserAccessProfile::Viewer, [1]);
+        $auditeeB = $this->makeUser('auditee.beta@example.com', UserRole::User, UserAccessProfile::Viewer, [1]);
+
+        // Add a Level 3 activity under EDM01 so achieving 'F' on Level 2 unlocks Level 3.
+        DB::table('mst_activities')->insert([
+            ['activity_id' => 103, 'practice_id' => 'EDM01.01', 'description' => 'Monitor governance Level 3', 'capability_lvl' => 3],
+        ]);
+
+        $evaluation = $this->makeEvaluation($assessor->id, 1, '2026', ['EDM01', 'APO12']);
+
+        $this->actingAs($assessor);
+        $this->post('/assessment/assignments', [
+            'organization_id' => 1,
+            'eval_id' => $evaluation->eval_id,
+            'user_id' => $auditeeA->id,
+            'objective_ids' => ['EDM01', 'APO12'],
+        ])->assertRedirect();
+        $this->post('/assessment/assignments', [
+            'organization_id' => 1,
+            'eval_id' => $evaluation->eval_id,
+            'user_id' => $auditeeB->id,
+            'objective_ids' => ['APO12'],
+        ])->assertRedirect();
+
+        // Auditee A rates EDM01 Level 2 as 'F' -> unlocks Level 3 (1/2 in_progress), leaves APO12 unrated (0/1 not_started).
+        $this->actingAs($auditeeA)->postJson('/assessment/'.$evaluation->encrypted_id.'/self-assessment/save', [
+            'assessmentData' => [
+                'EDM01' => [2 => ['activities' => [101 => 1.0]]],
+            ],
+        ])->assertOk();
+
+        // Auditee B rates APO12 Level 2 as 'L' -> only Level 2 unlocked => 1/1 complete.
+        $this->actingAs($auditeeB)->postJson('/assessment/'.$evaluation->encrypted_id.'/self-assessment/submit', [
+            'assessmentData' => [
+                'APO12' => [2 => ['activities' => [102 => 2 / 3]]],
+            ],
+        ])->assertOk();
+
+        $officialHtml = $this->actingAs($assessor)
+            ->get('/assessment/'.$evaluation->encrypted_id)
+            ->assertOk()
+            ->assertSee('id="gamo-tracker-summary"', false)
+            ->assertSee('id="gamo-progress-badge-EDM01"', false)
+            ->assertSee('id="level-progress-EDM01-2"', false)
+            ->assertSee('id="level-progress-EDM01-3"', false)
+            ->getContent();
+
+        $dom = new \DOMDocument();
+        @$dom->loadHTML($officialHtml);
+        $xpath = new \DOMXPath($dom);
+
+        $edmPartialPills = $xpath->query('//table[contains(@class, "auditee-board-table")]//button[contains(@class, "gamo-status-in-progress") and @data-jump-gamo="EDM01"]');
+        $apoNotStartedPills = $xpath->query('//table[contains(@class, "auditee-board-table")]//button[contains(@class, "gamo-status-not-started") and @data-jump-gamo="APO12"]');
+        $apoCompletePills = $xpath->query('//table[contains(@class, "auditee-board-table")]//button[contains(@class, "gamo-status-complete") and @data-jump-gamo="APO12"]');
+
+        $this->assertSame(1, $edmPartialPills->length);
+        $this->assertStringContainsString('1/2', $edmPartialPills->item(0)->textContent);
+
+        $this->assertSame(1, $apoNotStartedPills->length);
+        $this->assertStringContainsString('0/1', $apoNotStartedPills->item(0)->textContent);
+
+        $this->assertSame(1, $apoCompletePills->length);
+        $this->assertStringContainsString('1/1 ✓', $apoCompletePills->item(0)->textContent);
+
+        // Auditee self-assessment workspace includes live per-GAMO banner pills and toolbar tracker.
+        $this->actingAs($auditeeA)
+            ->get('/assessment/'.$evaluation->encrypted_id.'/self-assessment')
+            ->assertOk()
+            ->assertSee('data-gamo-badge="EDM01"', false)
+            ->assertSee('data-gamo-badge="APO12"', false)
+            ->assertSee('id="gamo-tracker-summary"', false)
+            ->assertSee('id="gamo-progress-badge-EDM01"', false);
+    }
+
     private function createIsolatedSchema(): void
     {
         Schema::create('users', function (Blueprint $table): void {
