@@ -136,6 +136,7 @@ class SelfAssessmentWorkspaceService
             'assessorActivityRatings' => $officialSummary['ratings'],
             'assessorGamoScores' => $officialSummary['gamo_scores'],
             'otherAuditeeSummaryRows' => $reviewService->buildOtherAuditeeSummaryRows($evaluation, $user),
+            'peerProgressBoard' => $reviewService->buildPeerProgressBoard($evaluation, $user),
             'assessmentSaveUrl' => route('assessment.self-assessment.save', $evaluation->encrypted_id),
             'assessmentLoadUrl' => route('assessment.self-assessment.load', $evaluation->encrypted_id),
             'selfAssessmentSubmitUrl' => route('assessment.self-assessment.submit', $evaluation->encrypted_id),

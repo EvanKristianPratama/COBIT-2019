@@ -86,7 +86,7 @@ class AssessmentEvalController extends Controller
             $data['canManageAssessment'] = $this->assessmentAccessService->canManage($currentUser, $evaluation);
             // Auditee answers are visible to the Assessor only; read-only viewers never receive them.
             $data['auditeeBoard'] = $data['canManageAssessment']
-                ? $this->selfAssessmentReviewService->buildAnswerBoard($evaluation)
+                ? $this->selfAssessmentReviewService->buildAnswerBoard($evaluation, $data['objectives'])
                 : null;
             $data['confirmationBoard'] = $data['canManageAssessment']
                 ? ($this->confirmationService ?? app(AssessmentConfirmationService::class))->buildAssessorConfirmationBoard($evaluation)

@@ -21,6 +21,11 @@
         $confirmationSummary = $isConfirmationMode ? ($confirmationSummary ?? []) : [];
         $confirmationByActivity = $confirmationBoard['by_activity'] ?? [];
         $showAuditeeAnswers = ! $isRestrictedAuditeeMode && $canManageAssessment && (! empty($auditeeBoard['auditees']) || ! empty($confirmationBoard['is_active']));
+        $peerProgressBoard = $isSelfAssessmentMode ? ($peerProgressBoard ?? null) : null;
+        $showPeerProgressBoard = $isSelfAssessmentMode && ! empty($peerProgressBoard['auditees']);
+        $activeBoard = $showAuditeeAnswers ? $auditeeBoard : ($showPeerProgressBoard ? $peerProgressBoard : null);
+        $showBoardSection = $showAuditeeAnswers || $showPeerProgressBoard;
+        $assignedGamoSet = array_flip($assignedGamoIds ?? []);
         $auditeeAnswers = $showAuditeeAnswers ? ($auditeeBoard['answers'] ?? []) : [];
         $auditeeGamoSet = $showAuditeeAnswers ? array_flip($auditeeBoard['assigned_gamos'] ?? []) : [];
         $auditeeRatingLabels = ['F' => 'Fully', 'L' => 'Largely', 'P' => 'Partially', 'N' => 'None'];
@@ -325,86 +330,149 @@
                     </div>
                 @endif
 
-                @if ($showAuditeeAnswers)
-                    <section class="auditee-board card border-0 shadow-sm mt-3" id="auditee-board" aria-labelledby="auditee-board-title">
+                @if ($showBoardSection)
+                    <section class="auditee-board card mt-3" id="auditee-board" aria-labelledby="auditee-board-title">
                         <div class="card-body py-3">
-                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                <h2 class="h6 fw-bold text-primary mb-0" id="auditee-board-title">
-                                    <i class="fas fa-users me-2"></i>Jawaban Self-Assessment Auditee
-                                    <span class="badge bg-primary-subtle text-primary border ms-1">{{ count($auditeeBoard['auditees'] ?? []) }} auditee</span>
-                                    @if (! empty($confirmationBoard['is_active']))
-                                        <span class="badge {{ $confirmationBoard['status_badge_class'] }} ms-1">{{ $confirmationBoard['status_label'] }}</span>
+                            <div class="auditee-board-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <h2 class="h6 fw-bold text-primary mb-0 d-flex align-items-center flex-wrap gap-2" id="auditee-board-title">
+                                    <span class="auditee-board-title-text">
+                                        <i class="fas fa-users me-2" aria-hidden="true"></i>
+                                        @if ($showAuditeeAnswers)
+                                            Jawaban Self-Assessment Auditee
+                                        @else
+                                            Progres Pengisian Auditee
+                                        @endif
+                                    </span>
+                                    @if ($showPeerProgressBoard)
+                                        <span class="badge rounded-pill bg-secondary-subtle text-secondary border fw-medium">Read-Only</span>
+                                    @endif
+                                    <span class="badge rounded-pill bg-primary-subtle text-primary border fw-medium">{{ count($activeBoard['auditees'] ?? []) }} auditee</span>
+                                    @if ($showAuditeeAnswers && ! empty($confirmationBoard['is_active']))
+                                        <span class="badge rounded-pill {{ $confirmationBoard['status_badge_class'] }}">{{ $confirmationBoard['status_label'] }}</span>
                                     @endif
                                 </h2>
                                 <div class="d-flex gap-2 flex-wrap align-items-center">
-                                    <div class="form-check form-switch m-0">
-                                        <input class="form-check-input" type="checkbox" role="switch" id="toggle-auditee-column">
-                                        <label class="form-check-label small" for="toggle-auditee-column">Tampilkan kolom auditee</label>
-                                    </div>
-                                    <a href="{{ route('assessment.self-assessment.review', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-primary">
-                                        <i class="fas fa-user-check me-1"></i>Review per Auditee
-                                    </a>
-                                    <a href="{{ route('assessment.assignments.index') }}" class="btn btn-sm btn-outline-secondary">
-                                        <i class="fas fa-user-plus me-1"></i>Kelola Penugasan
-                                    </a>
-                                    <button type="button" class="btn btn-sm btn-light border" id="auditee-board-toggle"
+                                    @if ($showAuditeeAnswers)
+                                        <div class="form-check form-switch m-0 me-1">
+                                            <input class="form-check-input" type="checkbox" role="switch" id="toggle-auditee-column">
+                                            <label class="form-check-label small text-secondary" for="toggle-auditee-column">Tampilkan kolom auditee</label>
+                                        </div>
+                                        <a href="{{ route('assessment.self-assessment.review', $evaluation->encrypted_id) }}" class="btn btn-sm btn-outline-primary">
+                                            <i class="fas fa-user-check me-1"></i>Review per Auditee
+                                        </a>
+                                        <a href="{{ route('assessment.assignments.index') }}" class="btn btn-sm btn-outline-secondary">
+                                            <i class="fas fa-user-plus me-1"></i>Kelola Penugasan
+                                        </a>
+                                    @endif
+                                    <button type="button" class="btn btn-sm auditee-board-collapse-btn" id="auditee-board-toggle"
                                         aria-expanded="true" aria-controls="auditee-board-body">
                                         <i class="fas fa-chevron-up me-1" aria-hidden="true"></i><span>Sembunyikan</span>
                                     </button>
                                 </div>
                             </div>
                             <div class="collapse show" id="auditee-board-body">
-                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2 mb-2">
-                                <p class="small text-muted mb-0">
-                                    Jawaban auditee bersifat masukan gabungan. Lihat seluruh jawaban di kolom <strong>Jawaban Auditee</strong> pada tiap activity,
-                                    klik nama evidence atau tombol <strong>Lihat</strong> untuk membuka detail &amp; pratinjau dokumen, lalu klik <strong>Pakai</strong> untuk menyalin ke form resmi sebelum klik <strong>Save</strong>.
-                                </p>
-                                <div class="gamo-progress-legend" aria-label="Keterangan warna progres per GAMO">
-                                    <span class="gamo-legend-item">
-                                        <span class="gamo-progress-dot gamo-dot-not-started" aria-hidden="true"></span>Belum
+                            @php
+                                $gamoMatrix = $activeBoard['gamo_matrix'] ?? [
+                                    'users' => [],
+                                    'rows' => [],
+                                    'total_gamos' => 0,
+                                    'covered_gamos' => 0,
+                                    'completed_gamos' => 0,
+                                    'uncovered_gamos' => 0,
+                                ];
+                                $matrixUsers = $gamoMatrix['users'] ?? [];
+                                $matrixRows = $gamoMatrix['rows'] ?? [];
+                                $selfMatrixUser = $showPeerProgressBoard
+                                    ? collect($matrixUsers)->first(fn ($mu) => ! empty($mu['is_current_user']))
+                                    : null;
+                                $selfMatrixUserAssignmentId = $selfMatrixUser['assignment_id'] ?? null;
+                                $selfMatrixUserCompleted = (int) ($selfMatrixUser['completed_gamos_count'] ?? 0);
+                                $otherUsersTotalCompleted = max(0, collect($matrixRows)->sum('completed_count') - ($showPeerProgressBoard ? $selfMatrixUserCompleted : 0));
+                            @endphp
+                            <div class="auditee-board-subbar d-flex flex-wrap align-items-center justify-content-between gap-2 my-3">
+                                <div class="auditee-view-tabs" role="tablist" aria-label="Mode tampilan pelacakan auditee">
+                                    <button type="button"
+                                        class="auditee-view-tab active"
+                                        id="auditee-tab-per-user"
+                                        role="tab"
+                                        aria-selected="true"
+                                        tabindex="0"
+                                        data-auditee-view="per-auditee">
+                                        <i class="fas fa-user-friends me-1" aria-hidden="true"></i>Per Auditee
+                                    </button>
+                                    <button type="button"
+                                        class="auditee-view-tab"
+                                        id="auditee-tab-gamo-matrix"
+                                        role="tab"
+                                        aria-selected="false"
+                                        tabindex="-1"
+                                        data-auditee-view="gamo-matrix">
+                                        <i class="fas fa-table-cells me-1" aria-hidden="true"></i>Matriks GAMO × User
+                                        <span class="auditee-tab-count">{{ (int) ($gamoMatrix['total_gamos'] ?? 0) }}</span>
+                                    </button>
+                                </div>
+                                <div class="auditee-board-metrics d-flex flex-wrap align-items-center gap-2">
+                                    <span class="auditee-summary-chip" title="Jumlah GAMO pada scope yang sudah ditugaskan ke minimal 1 auditee">
+                                        Ditugaskan <strong>{{ (int) ($gamoMatrix['covered_gamos'] ?? 0) }}/{{ (int) ($gamoMatrix['total_gamos'] ?? 0) }}</strong>
                                     </span>
-                                    <span class="gamo-legend-item">
-                                        <span class="gamo-progress-dot gamo-dot-in-progress" aria-hidden="true"></span>Sebagian
-                                    </span>
-                                    <span class="gamo-legend-item">
-                                        <span class="gamo-progress-dot gamo-dot-complete" aria-hidden="true"></span>Selesai
+                                    <span class="auditee-summary-chip is-success" title="Jumlah GAMO yang sudah di-submit (✓) oleh minimal 1 auditee">
+                                        ✓ Submitted <strong @if ($showPeerProgressBoard) data-peer-self-matrix-completed-gamos @endif>{{ (int) ($gamoMatrix['completed_gamos'] ?? 0) }}</strong>
                                     </span>
                                 </div>
                             </div>
+
+                            <div id="auditee-panel-per-user" role="tabpanel" aria-labelledby="auditee-tab-per-user">
+                            <p class="auditee-board-hint mb-2">
+                                @if ($showAuditeeAnswers)
+                                    <i class="fas fa-circle-info me-1 text-primary" aria-hidden="true"></i>Klik nama evidence atau <strong>Lihat</strong> untuk pratinjau, lalu klik <strong>Pakai</strong> di kolom <strong>Jawaban Auditee</strong> sebelum klik <strong>Save</strong>.
+                                @else
+                                    <i class="fas fa-lock me-1 text-secondary" aria-hidden="true"></i>Mode read-only — hanya menampilkan progres per GAMO &amp; status; jawaban, catatan, evidence, skor, dan email akun lain tidak ditampilkan.
+                                @endif
+                            </p>
                             <div class="table-responsive" tabindex="0" role="region" aria-labelledby="auditee-board-title">
-                                <table class="table table-sm align-middle mb-0 auditee-board-table">
+                                <table class="table table-sm table-hover align-middle mb-0 auditee-board-table">
                                     <thead>
                                         <tr>
                                             <th scope="col">Auditee</th>
                                             <th scope="col">GAMO Ditugaskan</th>
-                                            <th scope="col" style="width: 220px;">Progres Rating</th>
-                                            <th scope="col" style="width: 170px;">Status</th>
-                                            @if (! empty($confirmationBoard['is_active']))
-                                                <th scope="col" style="width: 220px;">Konfirmasi Penilaian</th>
+                                            <th scope="col" style="width: 210px;">Progres Rating</th>
+                                            <th scope="col" style="width: 155px;">Status</th>
+                                            @if ($showAuditeeAnswers && ! empty($confirmationBoard['is_active']))
+                                                <th scope="col" style="width: 210px;">Konfirmasi Penilaian</th>
                                             @endif
                                         </tr>
                                     </thead>
                                     <tbody>
                                         @php
-                                            $confirmByAssignment = collect($confirmationBoard['auditees'] ?? [])->keyBy('assignment_id');
+                                            $confirmByAssignment = $showAuditeeAnswers
+                                                ? collect($confirmationBoard['auditees'] ?? [])->keyBy('assignment_id')
+                                                : collect();
                                         @endphp
-                                        @foreach (($auditeeBoard['auditees'] ?? []) as $auditee)
+                                        @foreach (($activeBoard['auditees'] ?? []) as $auditee)
                                             @php
+                                                $isSelfUser = $showPeerProgressBoard && ! empty($auditee['is_current_user']);
                                                 $auditeeTotal = max(0, (int) ($auditee['unlocked_total_activities'] ?? $auditee['total_activities']));
                                                 $auditeeRated = max(0, (int) ($auditee['unlocked_rated_count'] ?? $auditee['rated_count']));
                                                 $auditeePercent = $auditeeTotal > 0 ? (int) round(min(100, ($auditeeRated / $auditeeTotal) * 100)) : 0;
                                                 $auditeeBarClass = $auditeeTotal > 0 && $auditeeRated >= $auditeeTotal
                                                     ? 'bg-success'
                                                     : ($auditeeRated > 0 ? 'bg-warning' : 'bg-secondary');
-                                                $auditeeConfirm = $confirmByAssignment->get($auditee['assignment_id']);
+                                                $auditeeConfirm = $showAuditeeAnswers ? $confirmByAssignment->get($auditee['assignment_id']) : null;
                                             @endphp
-                                            <tr>
+                                            <tr @if ($isSelfUser) class="auditee-self-row" data-peer-self-row="1" @endif>
                                                 <td>
                                                     <div class="d-flex align-items-center gap-2">
                                                         <span class="auditee-avatar auditee-color-{{ $auditee['auditee_index'] % 6 }}" aria-hidden="true">{{ $auditee['initials'] }}</span>
                                                         <div>
-                                                            <div class="fw-semibold">{{ $auditee['name'] }}</div>
-                                                            <div class="small text-muted">{{ $auditee['email'] }}</div>
+                                                            <div class="fw-semibold d-flex align-items-center flex-wrap gap-1">
+                                                                <span>{{ $auditee['name'] }}</span>
+                                                                @if ($isSelfUser)
+                                                                    <span class="badge rounded-pill bg-primary-subtle text-primary border" style="font-size: 0.66rem;">Anda</span>
+                                                                @endif
+                                                            </div>
+                                                            @if ($showAuditeeAnswers && ! empty($auditee['email']))
+                                                                <div class="small text-muted">{{ $auditee['email'] }}</div>
+                                                            @endif
                                                         </div>
                                                     </div>
                                                 </td>
@@ -433,47 +501,60 @@
                                                                     ? 'Level ' . implode(', ', $gamoStat['unlocked_levels'])
                                                                     : 'Level terbuka';
                                                                 $gamoTooltip = "{$auditeeGamo}: {$gamoRated}/{$gamoTotal} activity ({$gamoPercent}%) pada {$levelsText} — {$gamoStat['status_label']}";
+                                                                $canJumpToGamo = $showAuditeeAnswers || isset($assignedGamoSet[$auditeeGamo]);
                                                             @endphp
-                                                            <button type="button"
-                                                                class="gamo-progress-pill {{ $gamoClass }} js-jump-gamo-btn"
-                                                                data-jump-gamo="{{ $auditeeGamo }}"
-                                                                title="{{ $gamoTooltip }}"
-                                                                aria-label="{{ $gamoTooltip }}">
-                                                                <span class="gamo-progress-dot" aria-hidden="true"></span>
-                                                                <span class="gamo-progress-code">{{ $auditeeGamo }}</span>
-                                                                <span class="gamo-progress-count">{{ $gamoRated }}/{{ $gamoTotal }}@if ($gamoStatus === 'complete') ✓@endif</span>
-                                                            </button>
+                                                            @if ($canJumpToGamo)
+                                                                <button type="button"
+                                                                    class="gamo-progress-pill {{ $gamoClass }} js-jump-gamo-btn"
+                                                                    data-jump-gamo="{{ $auditeeGamo }}"
+                                                                    @if ($isSelfUser) data-peer-self-pill="{{ $auditeeGamo }}" @endif
+                                                                    title="{{ $gamoTooltip }}"
+                                                                    aria-label="{{ $gamoTooltip }}">
+                                                                    <span class="gamo-progress-dot" aria-hidden="true"></span>
+                                                                    <span class="gamo-progress-code">{{ $auditeeGamo }}</span>
+                                                                    <span class="gamo-progress-count">{{ $gamoRated }}/{{ $gamoTotal }}@if ($gamoStatus === 'complete') ✓@endif</span>
+                                                                </button>
+                                                            @else
+                                                                <span class="gamo-progress-pill {{ $gamoClass }}"
+                                                                    title="{{ $gamoTooltip }}"
+                                                                    aria-label="{{ $gamoTooltip }}">
+                                                                    <span class="gamo-progress-dot" aria-hidden="true"></span>
+                                                                    <span class="gamo-progress-code">{{ $auditeeGamo }}</span>
+                                                                    <span class="gamo-progress-count">{{ $gamoRated }}/{{ $gamoTotal }}@if ($gamoStatus === 'complete') ✓@endif</span>
+                                                                </span>
+                                                            @endif
                                                         @endforeach
                                                     </div>
                                                 </td>
                                                 <td>
-                                                    <div class="d-flex justify-content-between align-items-center small mb-1">
-                                                        <span>{{ $auditeeRated }} / {{ $auditeeTotal }} activity</span>
-                                                        <span class="fw-semibold text-muted">{{ $auditeePercent }}%</span>
+                                                    <div class="d-flex justify-content-between align-items-center small mb-1 tabular-nums">
+                                                        <span @if ($isSelfUser) data-peer-self-summary-text @endif>{{ $auditeeRated }} / {{ $auditeeTotal }} activity</span>
+                                                        <span class="fw-semibold text-muted" @if ($isSelfUser) data-peer-self-summary-percent @endif>{{ $auditeePercent }}%</span>
                                                     </div>
-                                                    <div class="progress" style="height: 6px;" role="progressbar" aria-label="Progres rating {{ $auditee['name'] }}"
-                                                        aria-valuenow="{{ $auditeePercent }}" aria-valuemin="0" aria-valuemax="100">
-                                                        <div class="progress-bar {{ $auditeeBarClass }}" style="width: {{ $auditeePercent }}%;"></div>
+                                                    <div class="progress auditee-progress-track" role="progressbar" aria-label="Progres rating {{ $auditee['name'] }}"
+                                                        aria-valuenow="{{ $auditeePercent }}" aria-valuemin="0" aria-valuemax="100"
+                                                        @if ($isSelfUser) data-peer-self-summary-progressbar @endif>
+                                                        <div class="progress-bar {{ $auditeeBarClass }}" style="width: {{ $auditeePercent }}%;" @if ($isSelfUser) data-peer-self-summary-bar @endif></div>
                                                     </div>
                                                 </td>
                                                 <td>
-                                                    <span class="badge {{ $auditee['status_badge_class'] }}">{{ $auditee['status_label'] }}</span>
+                                                    <span class="badge rounded-pill {{ $auditee['status_badge_class'] }}" @if ($isSelfUser) data-peer-self-status-badge @endif>{{ $auditee['status_label'] }}</span>
                                                     @if ($auditee['submitted_at'])
-                                                        <div class="small text-muted mt-1">Dikirim {{ $auditee['submitted_at'] }}</div>
+                                                        <div class="text-muted mt-1" style="font-size: 0.72rem;">Dikirim {{ $auditee['submitted_at'] }}</div>
                                                     @endif
                                                 </td>
-                                                @if (! empty($confirmationBoard['is_active']))
+                                                @if ($showAuditeeAnswers && ! empty($confirmationBoard['is_active']))
                                                     <td>
                                                         @if ($auditeeConfirm)
-                                                            <span class="badge {{ $auditeeConfirm['status_badge_class'] }}">{{ $auditeeConfirm['status_label'] }}</span>
-                                                            <div class="small text-muted mt-1">
+                                                            <span class="badge rounded-pill {{ $auditeeConfirm['status_badge_class'] }}">{{ $auditeeConfirm['status_label'] }}</span>
+                                                            <div class="text-muted mt-1" style="font-size: 0.72rem;">
                                                                 {{ $auditeeConfirm['confirmed_count'] }}/{{ $auditeeConfirm['rated_count'] }} dikonfirmasi
                                                                 @if ($auditeeConfirm['objected_count'] > 0)
                                                                     · <span class="text-danger fw-semibold">{{ $auditeeConfirm['objected_count'] }} keberatan</span>
                                                                 @endif
                                                             </div>
                                                         @else
-                                                            <span class="text-muted small">-</span>
+                                                            <span class="text-muted small">&mdash;</span>
                                                         @endif
                                                     </td>
                                                 @endif
@@ -481,6 +562,218 @@
                                         @endforeach
                                     </tbody>
                                 </table>
+                            </div>
+                            </div>
+
+                            <div id="auditee-panel-gamo-matrix" role="tabpanel" aria-labelledby="auditee-tab-gamo-matrix" hidden>
+                                <div class="table-responsive gamo-matrix-scroll" tabindex="0" role="region" aria-label="Matriks GAMO per User">
+                                    <table class="table table-sm table-hover align-middle mb-0 gamo-matrix-table">
+                                        <thead>
+                                            <tr>
+                                                <th scope="col" class="gamo-matrix-sticky-col">GAMO</th>
+                                                @if ($showAuditeeAnswers)
+                                                    <th scope="col" class="text-center gamo-matrix-all-col"
+                                                        title="Nilai tertinggi per GAMO dari seluruh auditee yang dinilai (dengan rentang terendah–tertinggi bila ada lebih dari 1 responden berbeda)">
+                                                        All (Tertinggi)
+                                                    </th>
+                                                @endif
+                                                @foreach ($matrixUsers as $mUser)
+                                                    @php
+                                                        $isSelfMatrixUser = $showPeerProgressBoard && ! empty($mUser['is_current_user']);
+                                                        $mUserTitle = $showAuditeeAnswers && ! empty($mUser['email'])
+                                                            ? "{$mUser['name']} ({$mUser['email']})"
+                                                            : $mUser['name'];
+                                                    @endphp
+                                                    <th scope="col" class="text-center gamo-matrix-user-col {{ $isSelfMatrixUser ? 'auditee-self-col' : '' }}" title="{{ $mUserTitle }}">
+                                                        <div class="d-inline-flex align-items-center gap-2 justify-content-center">
+                                                            <span class="auditee-avatar auditee-avatar-xs auditee-color-{{ $mUser['auditee_index'] % 6 }}" aria-hidden="true">{{ $mUser['initials'] }}</span>
+                                                            <span class="text-truncate fw-semibold" style="max-width: 120px;">{{ $mUser['name'] }}</span>
+                                                            @if ($isSelfMatrixUser)
+                                                                <span class="badge rounded-pill bg-primary-subtle text-primary border" style="font-size: 0.62rem;">Anda</span>
+                                                            @endif
+                                                        </div>
+                                                    </th>
+                                                @endforeach
+                                                <th scope="col" class="text-center gamo-matrix-total-col" title="Jumlah auditee yang sudah Submit dibanding auditee ditugaskan">Jumlah</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @forelse ($matrixRows as $mRow)
+                                                <tr>
+                                                    <th scope="row" class="gamo-matrix-sticky-col">
+                                                        @php
+                                                            $canJumpMatrixGamo = $showAuditeeAnswers || isset($assignedGamoSet[$mRow['objective_id']]);
+                                                            $matrixGamoTitle = $mRow['objective_name'] !== ''
+                                                                ? "{$mRow['objective_id']} — {$mRow['objective_name']}"
+                                                                : $mRow['objective_id'];
+                                                        @endphp
+                                                        <div class="gamo-matrix-gamo-label">
+                                                            @if ($canJumpMatrixGamo)
+                                                                <button type="button"
+                                                                    class="btn btn-link p-0 fw-bold text-primary text-decoration-none gamo-matrix-gamo-code js-jump-gamo-btn"
+                                                                    data-jump-gamo="{{ $mRow['objective_id'] }}"
+                                                                    title="{{ $matrixGamoTitle }}">
+                                                                    {{ $mRow['objective_id'] }}
+                                                                </button>
+                                                            @else
+                                                                <span class="fw-bold text-dark gamo-matrix-gamo-code">{{ $mRow['objective_id'] }}</span>
+                                                            @endif
+                                                            @if ($mRow['objective_name'] !== '')
+                                                                <div class="gamo-matrix-gamo-name text-truncate" title="{{ $mRow['objective_name'] }}">
+                                                                    {{ $mRow['objective_name'] }}
+                                                                </div>
+                                                            @endif
+                                                        </div>
+                                                    </th>
+                                                    @if ($showAuditeeAnswers)
+                                                        @php
+                                                            $allSummary = $mRow['all_summary'] ?? null;
+                                                            $allHasRated = ! empty($allSummary['has_rated']);
+                                                            $allMaxLevel = (int) ($allSummary['max_level'] ?? 0);
+                                                            $allMaxRating = (string) ($allSummary['max_rating_string'] ?? '0N');
+                                                            $allHasRange = ! empty($allSummary['has_range']);
+                                                            $allRangeText = $allHasRange
+                                                                ? "{$allSummary['min_rating_string']} – {$allMaxRating}"
+                                                                : null;
+                                                            $allTip = $allHasRated
+                                                                ? ($allHasRange
+                                                                    ? "{$mRow['objective_id']}: Tertinggi {$allMaxRating} ({$allSummary['max_user_name']}) · Terendah {$allSummary['min_rating_string']} ({$allSummary['min_user_name']}) dari {$allSummary['rated_respondents_count']} auditee dinilai"
+                                                                    : "{$mRow['objective_id']}: Tertinggi {$allMaxRating} ({$allSummary['max_user_name']}) dari {$allSummary['rated_respondents_count']} auditee dinilai")
+                                                                : "{$mRow['objective_id']}: Belum ada auditee yang menilai (dihitung 0 pada rata-rata)";
+                                                        @endphp
+                                                        <td class="text-center gamo-matrix-all-cell tabular-nums" title="{{ $allTip }}">
+                                                            @if ($allHasRated)
+                                                                <span class="gamo-all-score-badge level-score-{{ min(max($allMaxLevel, 0), 5) }}">{{ $allMaxLevel }} · {{ $allMaxRating }}</span>
+                                                                @if ($allHasRange)
+                                                                    <div class="gamo-all-range-text">Range: {{ $allRangeText }}</div>
+                                                                @endif
+                                                            @else
+                                                                <span class="gamo-all-empty-zero">0</span>
+                                                            @endif
+                                                        </td>
+                                                    @endif
+                                                    @foreach ($matrixUsers as $mUser)
+                                                        @php
+                                                            $cell = $mRow['cells'][$mUser['assignment_id']] ?? ['assigned' => false, 'status' => 'unassigned'];
+                                                            $lvlText = ! empty($cell['unlocked_levels']) ? 'Level ' . implode(', ', $cell['unlocked_levels']) : 'Level terbuka';
+                                                            $isSelfMatrixUser = $showPeerProgressBoard && ! empty($mUser['is_current_user']);
+                                                            $isSelfMatrixCell = $isSelfMatrixUser && ! empty($cell['assigned']);
+                                                        @endphp
+                                                        <td class="text-center gamo-matrix-cell {{ ! $cell['assigned'] ? 'is-unassigned' : '' }} {{ $isSelfMatrixUser ? 'auditee-self-col' : '' }}"
+                                                            @if ($isSelfMatrixCell)
+                                                                data-peer-self-matrix-cell="{{ $mRow['objective_id'] }}"
+                                                                data-peer-self-user="{{ $mUser['name'] }}"
+                                                            @endif>
+                                                            @if (! $cell['assigned'])
+                                                                <span class="gamo-matrix-empty-dash" aria-label="Tidak ditugaskan" title="{{ $mUser['name'] }} tidak ditugaskan pada {{ $mRow['objective_id'] }}">&mdash;</span>
+                                                            @else
+                                                                @php
+                                                                    $cellRated = (int) ($cell['rated_count'] ?? 0);
+                                                                    $cellTotal = (int) ($cell['total_activities'] ?? 0);
+                                                                    $cellStatus = (string) ($cell['status'] ?? 'not_started');
+                                                                    $cellRatingString = ($cellRated > 0 && ! empty($cell['rating_string'])) ? (string) $cell['rating_string'] : null;
+                                                                    $cellClass = match ($cellStatus) {
+                                                                        'complete' => 'gamo-status-complete',
+                                                                        'in_progress' => 'gamo-status-in-progress',
+                                                                        default => 'gamo-status-not-started',
+                                                                    };
+                                                                    $ratingTipSuffix = $cellRatingString !== null ? ", Capability {$cellRatingString}" : '';
+                                                                    $cellTip = match ($cellStatus) {
+                                                                        'complete' => "{$mUser['name']} · {$mRow['objective_id']}: Submitted ({$cellRated}/{$cellTotal} activity{$ratingTipSuffix} pada {$lvlText})",
+                                                                        'in_progress' => "{$mUser['name']} · {$mRow['objective_id']}: Draft ({$cellRated}/{$cellTotal} activity, {$cell['percent']}%{$ratingTipSuffix} pada {$lvlText})",
+                                                                        default => "{$mUser['name']} · {$mRow['objective_id']}: Belum dimulai (0/{$cellTotal} activity pada {$lvlText})",
+                                                                    };
+                                                                @endphp
+                                                                <span class="gamo-progress-pill {{ $cellClass }} gamo-matrix-pill" title="{{ $cellTip }}" aria-label="{{ $cellTip }}">
+                                                                    @if ($cellStatus === 'complete')
+                                                                        <span class="gamo-matrix-indicator" aria-hidden="true">✓</span>
+                                                                    @else
+                                                                        <span class="gamo-matrix-indicator" aria-hidden="true"><span class="gamo-progress-dot"></span></span>
+                                                                    @endif
+                                                                    <span class="gamo-progress-count">{{ $cellStatus === 'not_started' ? "0/{$cellTotal}" : "{$cellRated}/{$cellTotal}" }}</span>
+                                                                    @if ($cellRatingString !== null)
+                                                                        <span class="gamo-matrix-score-sep" aria-hidden="true">-</span>
+                                                                        <span class="gamo-matrix-score">{{ $cellRatingString }}</span>
+                                                                    @endif
+                                                                </span>
+                                                            @endif
+                                                        </td>
+                                                    @endforeach
+                                                    @php
+                                                        $rowCompleted = (int) $mRow['completed_count'];
+                                                        $rowAssigned = (int) $mRow['assigned_count'];
+                                                        $rowPartial = (int) $mRow['in_progress_count'];
+                                                        $selfRowCell = ($showPeerProgressBoard && $selfMatrixUserAssignmentId !== null)
+                                                            ? ($mRow['cells'][$selfMatrixUserAssignmentId] ?? null)
+                                                            : null;
+                                                        $selfAssignedInRow = ! empty($selfRowCell['assigned']);
+                                                        $selfCompletedInRow = $selfAssignedInRow && (($selfRowCell['status'] ?? '') === 'complete') ? 1 : 0;
+                                                        $selfPartialInRow = $selfAssignedInRow && (($selfRowCell['status'] ?? '') === 'in_progress') ? 1 : 0;
+                                                        $otherRowCompleted = max(0, $rowCompleted - $selfCompletedInRow);
+                                                        $otherRowPartial = max(0, $rowPartial - $selfPartialInRow);
+                                                        $rowTip = $rowAssigned === 0
+                                                            ? "{$mRow['objective_id']}: Belum ada user yang ditugaskan"
+                                                            : "{$mRow['objective_id']}: {$rowCompleted} submitted, {$rowPartial} draft dari {$rowAssigned} user ditugaskan";
+                                                    @endphp
+                                                    <td class="text-center gamo-matrix-total-cell tabular-nums"
+                                                        @if ($showPeerProgressBoard)
+                                                            data-peer-matrix-total-row="{{ $mRow['objective_id'] }}"
+                                                            data-other-completed="{{ $otherRowCompleted }}"
+                                                            data-other-partial="{{ $otherRowPartial }}"
+                                                            data-row-assigned="{{ $rowAssigned }}"
+                                                            data-self-assigned="{{ $selfAssignedInRow ? '1' : '0' }}"
+                                                        @endif>
+                                                        <div class="d-inline-flex align-items-center justify-content-center" title="{{ $rowTip }}">
+                                                            @if ($rowAssigned === 0)
+                                                                <span class="gamo-matrix-empty-dash" aria-label="Belum ada user ditugaskan">&mdash;</span>
+                                                            @else
+                                                                <span>
+                                                                    <span class="fw-bold {{ $rowCompleted === $rowAssigned ? 'text-success' : ($rowCompleted > 0 || $rowPartial > 0 ? 'text-dark' : 'text-muted') }}">{{ $rowCompleted }}</span><span class="text-muted small">/{{ $rowAssigned }}</span>
+                                                                </span>
+                                                            @endif
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            @empty
+                                                <tr>
+                                                    <td colspan="{{ count($matrixUsers) + ($showAuditeeAnswers ? 3 : 2) }}" class="text-center text-muted py-3">
+                                                        Belum ada GAMO pada scope ini.
+                                                    </td>
+                                                </tr>
+                                            @endforelse
+                                        </tbody>
+                                        @if ($matrixRows !== [])
+                                            <tfoot>
+                                                <tr class="fw-semibold">
+                                                    <th scope="row" class="gamo-matrix-sticky-col small">Total Submitted</th>
+                                                    @if ($showAuditeeAnswers)
+                                                        <td class="text-center small tabular-nums gamo-matrix-all-foot"
+                                                            title="Rata-rata nilai tertinggi seluruh GAMO pada scope ({{ (int) ($gamoMatrix['total_gamos'] ?? 0) }} GAMO)">
+                                                            <span class="text-muted fw-normal me-1">Rata-rata:</span>
+                                                            <span class="fw-bold text-primary">{{ $gamoMatrix['all_avg_level_label'] ?? '0.00' }}</span>
+                                                        </td>
+                                                    @endif
+                                                    @foreach ($matrixUsers as $mUser)
+                                                        @php
+                                                            $isSelfMatrixUser = $showPeerProgressBoard && ! empty($mUser['is_current_user']);
+                                                        @endphp
+                                                        <td class="text-center small tabular-nums {{ $isSelfMatrixUser ? 'auditee-self-col' : '' }}"
+                                                            @if ($isSelfMatrixUser) data-peer-self-matrix-footer-user @endif>
+                                                            <span class="fw-bold text-dark" @if ($isSelfMatrixUser) data-footer-completed @endif>{{ (int) ($mUser['completed_gamos_count'] ?? 0) }}</span><span class="text-muted">/{{ (int) ($mUser['assigned_gamos_count'] ?? 0) }}</span>
+                                                        </td>
+                                                    @endforeach
+                                                    <td class="text-center small fw-bold text-primary tabular-nums"
+                                                        @if ($showPeerProgressBoard)
+                                                            data-peer-self-matrix-footer-total
+                                                            data-other-total-completed="{{ $otherUsersTotalCompleted }}"
+                                                        @endif>
+                                                        {{ collect($matrixRows)->sum('completed_count') }}
+                                                    </td>
+                                                </tr>
+                                            </tfoot>
+                                        @endif
+                                    </table>
+                                </div>
                             </div>
                             </div>
                         </div>
@@ -544,9 +837,18 @@
                             @endif
                         </div>
                         @if ($showAuditeeAnswers)
-                            <div class="form-check form-switch m-0">
-                                <input class="form-check-input" type="checkbox" role="switch" id="toggle-recap-auditee" checked>
-                                <label class="form-check-label small fw-semibold" for="toggle-recap-auditee">Tampilkan versi auditee</label>
+                            <div class="d-flex flex-wrap align-items-center gap-3">
+                                <button type="button"
+                                    class="btn btn-sm btn-outline-primary recap-highest-btn"
+                                    id="btn-recap-auditee-highest"
+                                    aria-pressed="false"
+                                    title="Gabungkan responden per GAMO dengan mengambil nilai tertinggi beserta rentang terendah–tertinggi">
+                                    <i class="fas fa-layer-group me-1" aria-hidden="true"></i>Ambil Nilai Tertinggi (Merge)
+                                </button>
+                                <div class="form-check form-switch m-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="toggle-recap-auditee" checked>
+                                    <label class="form-check-label small fw-semibold" for="toggle-recap-auditee">Tampilkan versi auditee</label>
+                                </div>
                             </div>
                         @elseif ($isSelfAssessmentMode)
                             <div class="d-flex flex-wrap align-items-center gap-3">
@@ -572,18 +874,38 @@
         <div class="row" id="diagram-standalone-row" style="display: none;">
             <div class="col-12">
                 <div class="diagram-standalone-wrapper" id="diagram-standalone-wrapper">
-                    <div class="recap-standalone-header d-flex justify-content-between align-items-center">
+                    <div class="recap-standalone-header d-flex justify-content-between align-items-center flex-wrap gap-2">
                         <div>
-                            <h5 class="recap-title">Spider Web Diagram</h5>
+                            <h5 class="recap-title mb-0">Spider Web Diagram</h5>
                         </div>
-                        <button type="button" class="btn btn-sm btn-outline-primary" id="btn-export-diagram-png">
-                            <i class="fas fa-image me-1"></i>Export as PNG
-                        </button>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            @if ($showAuditeeAnswers)
+                                <button type="button"
+                                    class="btn btn-sm btn-outline-primary recap-highest-btn active"
+                                    id="btn-diagram-toggle-auditee"
+                                    aria-pressed="true"
+                                    title="Tampilkan atau sembunyikan nilai maturity Self-Assessment Auditee (diambil dari nilai tertinggi per GAMO)">
+                                    <i class="fas fa-users me-1" aria-hidden="true"></i>Self-Assessment Auditee (Tertinggi)
+                                </button>
+                            @endif
+                            <button type="button" class="btn btn-sm btn-outline-primary" id="btn-export-diagram-png">
+                                <i class="fas fa-image me-1"></i>Export as PNG
+                            </button>
+                        </div>
                     </div>
                     <div id="diagram-standalone-body"></div>
                     <div id="diagram-maturity-container" class="text-center mt-4 pb-4" style="display: none;">
-                        <h5 class="text-muted mb-2">I&T Maturity Score</h5>
-                        <div id="diagram-maturity-value" class="display-4 fw-bold text-primary"></div>
+                        <div class="d-flex flex-wrap justify-content-center align-items-start gap-5">
+                            <div>
+                                <h5 class="text-muted mb-2" id="diagram-maturity-label">I&T Maturity Score</h5>
+                                <div id="diagram-maturity-value" class="display-4 fw-bold text-primary"></div>
+                            </div>
+                            <div id="diagram-auditee-maturity-block" class="d-none">
+                                <h5 class="text-muted mb-2">I&T Maturity Self-Assessment <span class="badge bg-light text-secondary border fw-normal ms-1" style="font-size: 0.72rem;">Tertinggi</span></h5>
+                                <div id="diagram-auditee-maturity-value" class="display-4 fw-bold" style="color: #7c3aed;"></div>
+                                <div id="diagram-auditee-maturity-meta" class="small text-muted mt-1"></div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1394,7 +1716,7 @@
                                                             <th style="width: 130px;">Practice</th>
                                                             <th style="width: 220px;">Practice Name</th>
                                                             <th style="width: 380px;">Activity</th>
-                                                            <th style="width: 165px; min-width: 130px;">Rating</th>
+                                                            <th style="width: 165px; min-width: 130px;">{{ $isSelfAssessmentMode ? 'Rating Auditee' : 'Rating' }}</th>
                                                             @if ($isSelfAssessmentMode)
                                                                 <th class="auditor-column auditor-rating-column text-center" style="width: 150px; min-width: 120px;">Rating Auditor</th>
                                                             @endif
@@ -2129,6 +2451,7 @@
         // Server-provided manage flag to control editable UI state
         window.CAN_MANAGE_ASSESSMENT = {{ $canManageAssessment ? 'true' : 'false' }};
         window.IS_SELF_ASSESSMENT_MODE = {{ $isSelfAssessmentMode ? 'true' : 'false' }};
+        window.SELF_ASSIGNMENT_SUBMITTED = {{ ! empty($selfAssignment) && $selfAssignment->status === \App\Models\SelfAssessmentAssignment::STATUS_SUBMITTED ? 'true' : 'false' }};
         window.IS_CONFIRMATION_MODE = {{ $isConfirmationMode ? 'true' : 'false' }};
         window.HAS_AUDITEE_ANSWERS = {{ $showAuditeeAnswers ? 'true' : 'false' }};
         window.AUDITEE_GAMO_SCORES = @json($showAuditeeAnswers ? ($auditeeBoard['gamo_scores'] ?? []) : []);
@@ -2161,9 +2484,15 @@
             if (!source) return;
 
             const scoreEl = document.getElementById('diagram-maturity-value');
+            const scoreLabelEl = document.getElementById('diagram-maturity-label');
+            const auditeeBlock = document.getElementById('diagram-auditee-maturity-block');
+            const auditeeScoreEl = document.getElementById('diagram-auditee-maturity-value');
             const score = scoreEl ? scoreEl.textContent.trim() : '';
+            const auditeeScore = (auditeeBlock && !auditeeBlock.classList.contains('d-none') && auditeeScoreEl)
+                ? auditeeScoreEl.textContent.trim()
+                : '';
             const scale = source.width / (source.clientWidth || source.width);
-            const footer = score ? Math.round(110 * scale) : 0;
+            const footer = (score || auditeeScore) ? Math.round(115 * scale) : 0;
 
             const out = document.createElement('canvas');
             out.width = source.width;
@@ -2173,7 +2502,22 @@
             c.fillRect(0, 0, out.width, out.height);
             c.drawImage(source, 0, 0);
 
-            if (score) {
+            if (score && auditeeScore) {
+                c.textAlign = 'center';
+                c.fillStyle = '#6c757d';
+                c.font = `${16 * scale}px Arial, sans-serif`;
+                c.fillText(scoreLabelEl ? scoreLabelEl.textContent.trim() : 'I&T Maturity Score (Assessor)', out.width * 0.34, source.height + 30 * scale);
+                c.fillStyle = '#2563eb';
+                c.font = `bold ${44 * scale}px Arial, sans-serif`;
+                c.fillText(score, out.width * 0.34, source.height + 86 * scale);
+
+                c.fillStyle = '#6c757d';
+                c.font = `${16 * scale}px Arial, sans-serif`;
+                c.fillText('I&T Maturity Self-Assessment (Tertinggi)', out.width * 0.66, source.height + 30 * scale);
+                c.fillStyle = '#7c3aed';
+                c.font = `bold ${44 * scale}px Arial, sans-serif`;
+                c.fillText(auditeeScore, out.width * 0.66, source.height + 86 * scale);
+            } else if (score) {
                 c.textAlign = 'center';
                 c.fillStyle = '#6c757d';
                 c.font = `${18 * scale}px Arial, sans-serif`;
@@ -2198,6 +2542,8 @@
                 this.canManageAssessment = (canManageAssessment === true || canManageAssessment === 'true');
                 this.evidenceLibrary = new Set();
                 this.diagramChartInstance = null;
+                this.mergeRecapAuditeeHighest = false;
+                this.showAuditeeInDiagram = true;
                 this.objectiveCapabilityLevels = {};
                 this.activeDomainFilter = 'all';
                 this.activeObjectiveFilter = 'all';
@@ -2335,6 +2681,9 @@
                     this.setupRecapComparisonToggles();
                     if (window.IS_SELF_ASSESSMENT_MODE) {
                         this.setupColumnSwitchToggle('toggle-auditor-column', 'auditor');
+                    }
+                    if (document.getElementById('auditee-board')) {
+                        this.setupAuditeeBoardControls();
                     }
                     if (window.HAS_AUDITEE_ANSWERS) {
                         this.setupAuditeeAnswers();
@@ -3782,7 +4131,15 @@
                 return `${objectiveId}: ${progress.rated}/${progress.total} activity (${progress.percent}%) pada ${levelsText} — ${progress.statusLabel}`;
             }
 
-            applyProgressPillState(element, code, progress, { countSuffix = '', showStatusText = false } = {}) {
+            canShowProgressCheckMark(status) {
+                if (window.IS_SELF_ASSESSMENT_MODE) {
+                    return Boolean(window.SELF_ASSIGNMENT_SUBMITTED);
+                }
+
+                return status === 'complete';
+            }
+
+            applyProgressPillState(element, code, progress, { countSuffix = '', showStatusText = false, showCheckMark = null } = {}) {
                 if (!element || !progress) {
                     return;
                 }
@@ -3791,7 +4148,10 @@
 
                 const codeEl = element.querySelector('.gamo-progress-code');
                 const countEl = element.querySelector('.gamo-progress-count');
-                const checkMark = progress.status === 'complete' ? ' ✓' : '';
+                const hasCheck = showCheckMark !== null
+                    ? Boolean(showCheckMark)
+                    : this.canShowProgressCheckMark(progress.status);
+                const checkMark = hasCheck ? ' ✓' : '';
 
                 if (showStatusText) {
                     if (codeEl) {
@@ -3845,7 +4205,8 @@
                     } else {
                         const lvlMeta = this.getProgressStatusMeta(lvlStat.rated, lvlStat.total);
                         chip.classList.add(lvlMeta.statusClass);
-                        const suffix = lvlMeta.status === 'complete' ? ' ✓' : '';
+                        const allowLvlCheck = !window.IS_SELF_ASSESSMENT_MODE || Boolean(window.SELF_ASSIGNMENT_SUBMITTED);
+                        const suffix = (allowLvlCheck && lvlMeta.status === 'complete') ? ' ✓' : '';
                         if (countEl) countEl.textContent = `${lvlStat.rated}/${lvlStat.total}${suffix}`;
                         chip.setAttribute('title', `Level ${lvlStat.level}: ${lvlStat.rated}/${lvlStat.total} activity dinilai (${lvlMeta.percent}%)`);
                     }
@@ -3864,6 +4225,9 @@
 
                 if (!skipAggregateRefresh) {
                     this.updateGamoTrackerSummary();
+                    if (window.IS_SELF_ASSESSMENT_MODE) {
+                        this.syncPeerSelfBoard();
+                    }
                 }
 
                 return progress;
@@ -3874,6 +4238,9 @@
                     this.updateObjectiveProgress(item.id, { skipAggregateRefresh: true });
                 });
                 this.updateGamoTrackerSummary();
+                if (window.IS_SELF_ASSESSMENT_MODE) {
+                    this.syncPeerSelfBoard();
+                }
             }
 
             summarizeDomainItems(items) {
@@ -3961,7 +4328,7 @@
                     const progress = this.objectiveProgressMap[obj.id] || this.calculateObjectiveProgress(obj.id);
                     this.objectiveProgressMap[obj.id] = progress;
                     const tooltip = this.escapeHtml(this.buildProgressTooltip(obj.id, progress));
-                    const checkMark = progress.status === 'complete' ? ' ✓' : '';
+                    const checkMark = this.canShowProgressCheckMark(progress.status) ? ' ✓' : '';
                     tabsHtml.push(`
                         <button type="button"
                             class="objective-filter-tab gamo-progress-pill ${progress.statusClass}"
@@ -4423,12 +4790,21 @@
 
                     if (response.ok) {
                         this.lastSavedSnapshot = serialized;
-                        if (window.IS_SELF_ASSESSMENT_MODE && result.status_label) {
-                            const pill = document.getElementById('self-assessment-status-pill');
-                            if (pill) {
-                                pill.textContent = result.status_label;
-                                pill.className = `badge ${result.status === 'submitted' ? 'bg-success' : 'bg-warning text-dark'} px-3 py-2 rounded-pill`;
+                        if (window.IS_SELF_ASSESSMENT_MODE) {
+                            window.SELF_ASSIGNMENT_SUBMITTED = result.status === 'submitted';
+                            if (result.status_label) {
+                                const pill = document.getElementById('self-assessment-status-pill');
+                                if (pill) {
+                                    pill.textContent = result.status_label;
+                                    pill.className = `badge ${result.status === 'submitted' ? 'bg-success' : 'bg-warning text-dark'} px-3 py-2 rounded-pill`;
+                                }
+                                const boardStatusBadge = document.querySelector('[data-peer-self-status-badge]');
+                                if (boardStatusBadge) {
+                                    boardStatusBadge.textContent = result.status_label;
+                                    boardStatusBadge.className = `badge rounded-pill ${result.status === 'submitted' ? 'bg-success' : 'bg-warning text-dark'}`;
+                                }
                             }
+                            this.updateAllGamoProgressUI();
                         }
                         if (silent) {
                             const timeLabel = new Date().toLocaleTimeString('id-ID', {
@@ -5136,7 +5512,7 @@
                 });
             }
 
-            setupAuditeeAnswers() {
+            setupAuditeeBoardControls() {
                 const boardBody = document.getElementById('auditee-board-body');
                 const boardToggle = document.getElementById('auditee-board-toggle');
                 if (boardBody && boardToggle) {
@@ -5164,6 +5540,191 @@
                     });
                 }
 
+                const viewTabs = Array.from(document.querySelectorAll('.auditee-view-tab[data-auditee-view]'));
+                const perUserPanel = document.getElementById('auditee-panel-per-user');
+                const matrixPanel = document.getElementById('auditee-panel-gamo-matrix');
+                if (viewTabs.length && perUserPanel && matrixPanel) {
+                    const viewStorageKey = 'assessment.auditeeBoardView';
+                    const applyView = (viewName) => {
+                        const isMatrix = viewName === 'gamo-matrix';
+                        perUserPanel.hidden = isMatrix;
+                        matrixPanel.hidden = !isMatrix;
+                        viewTabs.forEach((tab) => {
+                            const selected = tab.getAttribute('data-auditee-view') === (isMatrix ? 'gamo-matrix' : 'per-auditee');
+                            tab.classList.toggle('active', selected);
+                            tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+                            tab.setAttribute('tabindex', selected ? '0' : '-1');
+                        });
+                    };
+
+                    const savedView = localStorage.getItem(viewStorageKey);
+                    applyView(savedView === 'gamo-matrix' ? 'gamo-matrix' : 'per-auditee');
+
+                    viewTabs.forEach((tab, index) => {
+                        tab.addEventListener('click', () => {
+                            const nextView = tab.getAttribute('data-auditee-view') || 'per-auditee';
+                            localStorage.setItem(viewStorageKey, nextView);
+                            applyView(nextView);
+                        });
+                        tab.addEventListener('keydown', (event) => {
+                            let nextIndex = null;
+                            if (event.key === 'ArrowRight') nextIndex = (index + 1) % viewTabs.length;
+                            else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + viewTabs.length) % viewTabs.length;
+                            else if (event.key === 'Home') nextIndex = 0;
+                            else if (event.key === 'End') nextIndex = viewTabs.length - 1;
+                            if (nextIndex !== null) {
+                                event.preventDefault();
+                                const targetTab = viewTabs[nextIndex];
+                                const nextView = targetTab.getAttribute('data-auditee-view') || 'per-auditee';
+                                localStorage.setItem(viewStorageKey, nextView);
+                                applyView(nextView);
+                                targetTab.focus();
+                            }
+                        });
+                    });
+                }
+            }
+
+            syncPeerSelfBoard() {
+                const selfRow = document.querySelector('[data-peer-self-row]');
+                if (!selfRow) {
+                    return;
+                }
+
+                const isSelfSubmitted = Boolean(window.SELF_ASSIGNMENT_SUBMITTED);
+                let totalRated = 0;
+                let totalActivities = 0;
+                let selfCompletedGamos = 0;
+                const selfProgressByGamo = {};
+
+                selfRow.querySelectorAll('[data-peer-self-pill]').forEach((pill) => {
+                    const objId = pill.getAttribute('data-peer-self-pill');
+                    if (!objId) return;
+                    const progress = this.objectiveProgressMap[objId] || this.calculateObjectiveProgress(objId);
+                    const boardStatus = isSelfSubmitted
+                        ? 'complete'
+                        : (progress.rated > 0 ? 'in_progress' : 'not_started');
+                    const boardMeta = boardStatus === 'complete'
+                        ? { status: 'complete', statusLabel: 'Submitted', statusClass: 'gamo-status-complete' }
+                        : boardStatus === 'in_progress'
+                            ? { status: 'in_progress', statusLabel: 'Draft', statusClass: 'gamo-status-in-progress' }
+                            : { status: 'not_started', statusLabel: 'Belum Dinilai', statusClass: 'gamo-status-not-started' };
+                    const boardProgress = { ...progress, ...boardMeta };
+
+                    selfProgressByGamo[objId] = boardProgress;
+                    totalRated += progress.rated;
+                    totalActivities += progress.total;
+                    if (boardStatus === 'complete') {
+                        selfCompletedGamos++;
+                    }
+                    this.applyProgressPillState(pill, objId, boardProgress, { showCheckMark: isSelfSubmitted });
+                });
+
+                const summaryPercent = totalActivities > 0
+                    ? Math.round(Math.min(100, (totalRated / totalActivities) * 100))
+                    : 0;
+                const textEl = selfRow.querySelector('[data-peer-self-summary-text]');
+                if (textEl) textEl.textContent = `${totalRated} / ${totalActivities} activity`;
+                const pctEl = selfRow.querySelector('[data-peer-self-summary-percent]');
+                if (pctEl) pctEl.textContent = `${summaryPercent}%`;
+                const progressBarWrap = selfRow.querySelector('[data-peer-self-summary-progressbar]');
+                if (progressBarWrap) progressBarWrap.setAttribute('aria-valuenow', String(summaryPercent));
+                const barEl = selfRow.querySelector('[data-peer-self-summary-bar]');
+                if (barEl) {
+                    barEl.style.width = `${summaryPercent}%`;
+                    barEl.classList.remove('bg-success', 'bg-warning', 'bg-secondary');
+                    barEl.classList.add(
+                        isSelfSubmitted || (totalActivities > 0 && totalRated >= totalActivities)
+                            ? 'bg-success'
+                            : (totalRated > 0 ? 'bg-warning' : 'bg-secondary')
+                    );
+                }
+
+                document.querySelectorAll('[data-peer-self-matrix-cell]').forEach((cellEl) => {
+                    const objId = cellEl.getAttribute('data-peer-self-matrix-cell');
+                    const progress = selfProgressByGamo[objId];
+                    if (!progress) return;
+                    const userName = cellEl.getAttribute('data-peer-self-user') || '';
+                    const pill = cellEl.querySelector('.gamo-matrix-pill');
+                    if (!pill) return;
+
+                    pill.classList.remove('gamo-status-not-started', 'gamo-status-in-progress', 'gamo-status-complete');
+                    pill.classList.add(progress.statusClass);
+
+                    const indicator = pill.querySelector('.gamo-matrix-indicator');
+                    if (indicator) {
+                        if (progress.status === 'complete') {
+                            indicator.textContent = '✓';
+                        } else {
+                            indicator.innerHTML = '<span class="gamo-progress-dot"></span>';
+                        }
+                    }
+
+                    const countEl = pill.querySelector('.gamo-progress-count');
+                    if (countEl) {
+                        countEl.textContent = `${progress.rated}/${progress.total}`;
+                    }
+
+                    const levelsText = progress.unlockedLevels.length
+                        ? `Level ${progress.unlockedLevels.join(', ')}`
+                        : 'Level terbuka';
+                    const tip = progress.status === 'complete'
+                        ? `${userName} · ${objId}: Submitted (${progress.rated}/${progress.total} activity pada ${levelsText})`
+                        : progress.status === 'in_progress'
+                            ? `${userName} · ${objId}: Draft (${progress.rated}/${progress.total} activity, ${progress.percent}% pada ${levelsText})`
+                            : `${userName} · ${objId}: Belum dimulai (0/${progress.total} activity pada ${levelsText})`;
+                    pill.setAttribute('title', tip);
+                    pill.setAttribute('aria-label', tip);
+                });
+
+                let completedGamosAnyUser = 0;
+                document.querySelectorAll('[data-peer-matrix-total-row]').forEach((totalCell) => {
+                    const objId = totalCell.getAttribute('data-peer-matrix-total-row');
+                    const otherCompleted = Number(totalCell.getAttribute('data-other-completed') || 0);
+                    const otherPartial = Number(totalCell.getAttribute('data-other-partial') || 0);
+                    const rowAssigned = Number(totalCell.getAttribute('data-row-assigned') || 0);
+                    const selfAssigned = totalCell.getAttribute('data-self-assigned') === '1';
+                    const selfStatus = selfAssigned && selfProgressByGamo[objId]
+                        ? selfProgressByGamo[objId].status
+                        : null;
+
+                    const completed = otherCompleted + (selfStatus === 'complete' ? 1 : 0);
+                    const partial = otherPartial + (selfStatus === 'in_progress' ? 1 : 0);
+                    if (completed > 0) {
+                        completedGamosAnyUser++;
+                    }
+                    if (!selfAssigned || rowAssigned === 0) {
+                        return;
+                    }
+
+                    const wrap = totalCell.firstElementChild;
+                    if (!wrap) return;
+                    const countColor = completed === rowAssigned
+                        ? 'text-success'
+                        : (completed > 0 || partial > 0 ? 'text-dark' : 'text-muted');
+                    const tip = `${objId}: ${completed} submitted, ${partial} draft dari ${rowAssigned} user ditugaskan`;
+                    wrap.setAttribute('title', tip);
+                    wrap.innerHTML = `<span><span class="fw-bold ${countColor}">${completed}</span><span class="text-muted small">/${rowAssigned}</span></span>`;
+                });
+
+                const summaryCompletedEl = document.querySelector('[data-peer-self-matrix-completed-gamos]');
+                if (summaryCompletedEl) {
+                    summaryCompletedEl.textContent = String(completedGamosAnyUser);
+                }
+
+                const footerUserEl = document.querySelector('[data-peer-self-matrix-footer-user] [data-footer-completed]');
+                if (footerUserEl) {
+                    footerUserEl.textContent = String(selfCompletedGamos);
+                }
+
+                const footerTotalEl = document.querySelector('[data-peer-self-matrix-footer-total]');
+                if (footerTotalEl) {
+                    const otherTotalCompleted = Number(footerTotalEl.getAttribute('data-other-total-completed') || 0);
+                    footerTotalEl.textContent = String(otherTotalCompleted + selfCompletedGamos);
+                }
+            }
+
+            setupAuditeeAnswers() {
                 this.setupColumnSwitchToggle('toggle-auditee-column', 'auditee');
 
                 document.addEventListener('click', (event) => {
@@ -5204,6 +5765,30 @@
                         }
                     });
                 });
+
+                const highestMergeBtn = document.getElementById('btn-recap-auditee-highest');
+                if (highestMergeBtn) {
+                    highestMergeBtn.addEventListener('click', () => {
+                        this.mergeRecapAuditeeHighest = !this.mergeRecapAuditeeHighest;
+                        highestMergeBtn.setAttribute('aria-pressed', this.mergeRecapAuditeeHighest ? 'true' : 'false');
+                        highestMergeBtn.classList.toggle('active', this.mergeRecapAuditeeHighest);
+                        if (this.activeDomainFilter === 'recap' || this.activeDomainFilter === 'scope') {
+                            this.updateDomainChart(this.activeDomainFilter);
+                        }
+                    });
+                }
+
+                const diagramAuditeeBtn = document.getElementById('btn-diagram-toggle-auditee');
+                if (diagramAuditeeBtn) {
+                    diagramAuditeeBtn.addEventListener('click', () => {
+                        this.showAuditeeInDiagram = !this.showAuditeeInDiagram;
+                        diagramAuditeeBtn.setAttribute('aria-pressed', this.showAuditeeInDiagram ? 'true' : 'false');
+                        diagramAuditeeBtn.classList.toggle('active', this.showAuditeeInDiagram);
+                        if (this.activeDomainFilter === 'diagram') {
+                            this.updateDomainChart('diagram');
+                        }
+                    });
+                }
             }
 
             setupConfirmationActions() {
@@ -6404,6 +6989,58 @@
 
                 return data;
             }
+            getAuditeeGamoAggregation(objectiveId) {
+                const auditeeScoresMap = (window.AUDITEE_GAMO_SCORES && typeof window.AUDITEE_GAMO_SCORES === 'object')
+                    ? window.AUDITEE_GAMO_SCORES
+                    : {};
+                const objectiveKey = String(objectiveId || '').trim().toUpperCase();
+                const entries = Array.isArray(auditeeScoresMap[objectiveId])
+                    ? auditeeScoresMap[objectiveId]
+                    : (Array.isArray(auditeeScoresMap[objectiveKey]) ? auditeeScoresMap[objectiveKey] : []);
+
+                if (!entries.length) {
+                    return {
+                        entries: [],
+                        assignedCount: 0,
+                        ratedCount: 0,
+                        hasRated: false,
+                        hasRange: false,
+                        maxLevel: 0,
+                        maxEntry: null,
+                        minEntry: null
+                    };
+                }
+
+                const ratedEntries = entries.filter(item => Number(item.rated_count || 0) > 0);
+                const pool = ratedEntries.length ? ratedEntries : entries;
+                const sorted = [...pool].sort((a, b) => {
+                    const levelDiff = Number(a.level || 0) - Number(b.level || 0);
+                    if (levelDiff !== 0) return levelDiff;
+                    const valueDiff = Number(a.value_label || 0) - Number(b.value_label || 0);
+                    if (valueDiff !== 0) return valueDiff;
+                    return Number(a.rated_count || 0) - Number(b.rated_count || 0);
+                });
+
+                const minEntry = sorted[0];
+                const maxEntry = sorted[sorted.length - 1];
+                const hasRated = ratedEntries.length > 0;
+                const hasRange = ratedEntries.length > 1 && (
+                    Number(minEntry.level || 0) !== Number(maxEntry.level || 0)
+                    || String(minEntry.rating_string || '0N') !== String(maxEntry.rating_string || '0N')
+                );
+
+                return {
+                    entries,
+                    assignedCount: entries.length,
+                    ratedCount: ratedEntries.length,
+                    hasRated,
+                    hasRange,
+                    maxLevel: hasRated ? Math.min(Math.max(Number(maxEntry.level || 0), 0), 5) : 0,
+                    maxEntry,
+                    minEntry
+                };
+            }
+
             getRecapComparisonMode() {
                 if (window.HAS_AUDITEE_ANSWERS && document.getElementById('toggle-recap-auditee')?.checked) {
                     return 'auditee';
@@ -6479,7 +7116,7 @@
                 const levelColors = this.config.levelColors;
                 const levelTextColors = this.config.levelTextColors;
 
-                const renderComparisonCells = (title, subtext, hasProgress, item) => {
+                const renderComparisonCells = (title, subtext, hasProgress, item, badgeHtml = '', extraSubHtml = '') => {
                     const aLevel = Math.min(Math.max(Number(item.level || 0), 0), 5);
                     const aBg = levelColors[aLevel] || '#f8f9fa';
                     const aText = levelTextColors[aLevel] || '#6c757d';
@@ -6487,8 +7124,12 @@
 
                     return `
                         <td class="recap-auditee-cell">
-                            <div class="fw-semibold text-truncate" title="${this.escapeHtml(title)}">${this.escapeHtml(title)}</div>
+                            <div class="d-flex align-items-center flex-wrap gap-1">
+                                <span class="fw-semibold text-truncate" style="max-width: 165px;" title="${this.escapeHtml(title)}">${this.escapeHtml(title)}</span>
+                                ${badgeHtml}
+                            </div>
                             <div class="${progressClass}" style="font-size: 0.74rem;">${this.escapeHtml(subtext)}</div>
+                            ${extraSubHtml}
                         </td>
                         <td class="text-center fw-bold" style="background-color: ${aBg}; color: ${aText};">${aLevel}</td>
                         <td class="text-center fw-semibold text-dark">${this.escapeHtml(item.value_label || '0.00')}</td>
@@ -6496,11 +7137,19 @@
                     `;
                 };
 
-                const renderAuditeeCells = (item) => {
-                    const progressText = item.has_progress
-                        ? `Sudah diisi · ${item.filled_count}/${item.total_activities} (${item.status_label})`
-                        : `Belum diisi · 0/${item.total_activities} (${item.status_label})`;
-                    return renderComparisonCells(item.user_name || 'Auditee', progressText, Boolean(item.has_progress), item);
+                const renderAuditeeCells = (item, { isMax = false, assignedCount = 1, ratedCount = 0, rangeText = '', merged = false } = {}) => {
+                    const progressText = merged && assignedCount > 1
+                        ? `Tertinggi dari ${ratedCount}/${assignedCount} auditee · ${item.filled_count}/${item.total_activities} (${item.status_label})`
+                        : (item.has_progress
+                            ? `Sudah diisi · ${item.filled_count}/${item.total_activities} (${item.status_label})`
+                            : `Belum diisi · 0/${item.total_activities} (${item.status_label})`);
+                    const badgeHtml = isMax && assignedCount > 1
+                        ? '<span class="badge rounded-pill bg-primary-subtle text-primary border" style="font-size: 0.64rem;">Tertinggi</span>'
+                        : '';
+                    const extraSubHtml = rangeText
+                        ? `<div class="mt-1"><span class="recap-range-chip">Range: ${this.escapeHtml(rangeText)}</span></div>`
+                        : '';
+                    return renderComparisonCells(item.user_name || 'Auditee', progressText, Boolean(item.has_progress), item, badgeHtml, extraSubHtml);
                 };
 
                 const renderAssessorCells = (item) => {
@@ -6514,6 +7163,7 @@
 
                 const tbody = document.createElement('tbody');
                 let totalLevel = 0;
+                let auditeeTotalLevel = 0;
 
                 data.forEach((row, index) => {
                     const safeDomain = this.escapeHtml(row.domain);
@@ -6546,10 +7196,20 @@
                     }
 
                     const objectiveKey = String(row.objectiveId || '').trim().toUpperCase();
+                    const auditeeAgg = comparisonMode === 'auditee'
+                        ? this.getAuditeeGamoAggregation(row.objectiveId)
+                        : null;
+                    if (auditeeAgg) {
+                        auditeeTotalLevel += auditeeAgg.maxLevel;
+                    }
+                    const rangeText = auditeeAgg && auditeeAgg.hasRange
+                        ? `${auditeeAgg.minEntry.rating_string || '0N'} – ${auditeeAgg.maxEntry.rating_string || '0N'}`
+                        : '';
+                    const isMergedHighest = Boolean(comparisonMode === 'auditee' && this.mergeRecapAuditeeHighest);
                     const gamoAuditees = comparisonMode === 'auditee'
-                        ? (Array.isArray(auditeeScoresMap[row.objectiveId])
-                            ? auditeeScoresMap[row.objectiveId]
-                            : (Array.isArray(auditeeScoresMap[objectiveKey]) ? auditeeScoresMap[objectiveKey] : []))
+                        ? (isMergedHighest
+                            ? (auditeeAgg?.maxEntry ? [auditeeAgg.maxEntry] : [])
+                            : (auditeeAgg?.entries || []))
                         : [];
                     const assessorEntry = comparisonMode === 'assessor'
                         ? (assessorScoresMap[row.objectiveId] || assessorScoresMap[objectiveKey] || null)
@@ -6559,7 +7219,13 @@
                     let comparisonCellHtml = '';
                     if (comparisonMode === 'auditee') {
                         comparisonCellHtml = gamoAuditees.length > 0
-                            ? renderAuditeeCells(gamoAuditees[0])
+                            ? renderAuditeeCells(gamoAuditees[0], {
+                                isMax: Boolean(auditeeAgg?.hasRated && gamoAuditees[0] === auditeeAgg.maxEntry),
+                                assignedCount: auditeeAgg?.assignedCount || 1,
+                                ratedCount: auditeeAgg?.ratedCount || 0,
+                                rangeText: (isMergedHighest || gamoAuditees[0] === auditeeAgg?.maxEntry) ? rangeText : '',
+                                merged: isMergedHighest
+                            })
                             : '<td colspan="4" class="text-center text-muted small recap-auditee-cell">Belum ditugaskan</td>';
                     } else if (comparisonMode === 'assessor') {
                         comparisonCellHtml = assessorEntry
@@ -6593,7 +7259,14 @@
 
                     for (let i = 1; i < gamoAuditees.length; i++) {
                         const extraTr = document.createElement('tr');
-                        extraTr.innerHTML = renderAuditeeCells(gamoAuditees[i]);
+                        const isMaxRow = Boolean(auditeeAgg?.hasRated && gamoAuditees[i] === auditeeAgg.maxEntry);
+                        extraTr.innerHTML = renderAuditeeCells(gamoAuditees[i], {
+                            isMax: isMaxRow,
+                            assignedCount: auditeeAgg?.assignedCount || 1,
+                            ratedCount: auditeeAgg?.ratedCount || 0,
+                            rangeText: isMaxRow ? rangeText : '',
+                            merged: false
+                        });
                         tbody.appendChild(extraTr);
                     }
                 });
@@ -6618,7 +7291,19 @@
                 const avgMaxLevel = data.length > 0 ? (totalMaxLevel / data.length).toFixed(2) : '0.00';
 
                 const tfoot = document.createElement('tfoot');
-                const comparisonFoot = showComparison ? '<td colspan="4" class="bg-light"></td>' : '';
+                let comparisonFoot = '';
+                if (comparisonMode === 'auditee') {
+                    const auditeeMaturity = data.length > 0 ? (auditeeTotalLevel / data.length).toFixed(2) : '0.00';
+                    const basisLabel = this.mergeRecapAuditeeHighest ? 'Tertinggi (Merged)' : 'Tertinggi per GAMO';
+                    comparisonFoot = `
+                        <td class="bg-light text-end small text-muted pe-2">${basisLabel}</td>
+                        <td class="text-center recap-auditee-maturity-cell fw-bold" title="I&T Maturity Score Versi Auditee: rata-rata nilai tertinggi seluruh GAMO (${data.length} GAMO)">${auditeeMaturity}</td>
+                        <td class="bg-light"></td>
+                        <td class="bg-light"></td>
+                    `;
+                } else if (showComparison) {
+                    comparisonFoot = '<td colspan="4" class="bg-light"></td>';
+                }
                 tfoot.innerHTML = `
                     <tr class="table-light fw-bold border-top-2">
                         <td colspan="4" class="text-end pe-3">I&T Maturity Score</td>
@@ -6684,23 +7369,28 @@
                 }
 
                 const comparisonMode = this.getRecapComparisonMode();
+                const highestMergeBtn = document.getElementById('btn-recap-auditee-highest');
+                if (highestMergeBtn) {
+                    highestMergeBtn.disabled = comparisonMode !== 'auditee';
+                }
                 if (summaryEl) {
                     if (comparisonMode === 'auditee') {
-                        const auditeeMap = window.AUDITEE_GAMO_SCORES || {};
                         let assigned = 0;
                         let worked = 0;
+                        let sumAuditeeMax = 0;
                         data.forEach(row => {
-                            const objectiveKey = String(row.objectiveId || '').trim().toUpperCase();
-                            const entries = auditeeMap[row.objectiveId] || auditeeMap[objectiveKey];
-                            if (Array.isArray(entries) && entries.length > 0) {
+                            const agg = this.getAuditeeGamoAggregation(row.objectiveId);
+                            if (agg.assignedCount > 0) {
                                 assigned++;
-                                if (entries.some(item => item.has_progress)) {
+                                if (agg.entries.some(item => item.has_progress)) {
                                     worked++;
                                 }
                             }
+                            sumAuditeeMax += agg.maxLevel;
                         });
+                        const avgAuditee = data.length > 0 ? (sumAuditeeMax / data.length).toFixed(2) : '0.00';
                         summaryEl.textContent = assigned > 0
-                            ? `GAMO dikerjakan auditee: ${worked} dari ${assigned} GAMO yang ditugaskan`
+                            ? `GAMO dikerjakan auditee: ${worked} dari ${assigned} GAMO ditugaskan · Rata-rata I&T Maturity (Tertinggi): ${avgAuditee}`
                             : 'Belum ada GAMO yang ditugaskan ke auditee.';
                         summaryEl.classList.remove('d-none');
                     } else {
@@ -6865,51 +7555,96 @@
                 const maxDataSliced = dataMaximum.slice(0, labels.length);
                 const targetData = labels.map(id => this.getTargetCapabilityForObjective(id));
 
-                // Calculate Maturity Level
+                // Calculate Maturity Level (Assessor + optional Auditee Self-Assessment Highest)
                 const totalLevel = agreedData.reduce((sum, val) => sum + val, 0);
                 const maturity = data.length > 0 ? (totalLevel / data.length).toFixed(2) : '0.00';
 
-                // Update the static element
+                const includeAuditeeDiagram = Boolean(window.HAS_AUDITEE_ANSWERS && this.showAuditeeInDiagram);
+                const auditeeAggs = includeAuditeeDiagram
+                    ? data.map(item => this.getAuditeeGamoAggregation(item.objectiveId))
+                    : [];
+                const auditeeData = auditeeAggs.map(agg => agg.maxLevel);
+                const auditeeMaturity = (includeAuditeeDiagram && data.length > 0)
+                    ? (auditeeData.reduce((sum, val) => sum + val, 0) / data.length).toFixed(2)
+                    : null;
+
+                // Update static maturity elements
+                const maturityLabelEl = document.getElementById('diagram-maturity-label');
+                if (maturityLabelEl) {
+                    maturityLabelEl.textContent = includeAuditeeDiagram ? 'I&T Maturity Score (Assessor)' : 'I&T Maturity Score';
+                }
                 const maturityValueDiv = document.getElementById('diagram-maturity-value');
                 if (maturityValueDiv) {
                     maturityValueDiv.textContent = maturity;
                 }
+                const auditeeMaturityBlock = document.getElementById('diagram-auditee-maturity-block');
+                const auditeeMaturityValue = document.getElementById('diagram-auditee-maturity-value');
+                const auditeeMaturityMeta = document.getElementById('diagram-auditee-maturity-meta');
+                if (auditeeMaturityBlock && auditeeMaturityValue) {
+                    if (includeAuditeeDiagram && auditeeMaturity !== null) {
+                        auditeeMaturityValue.textContent = auditeeMaturity;
+                        if (auditeeMaturityMeta) {
+                            auditeeMaturityMeta.textContent = `Rata-rata nilai tertinggi (${data.length} GAMO)`;
+                        }
+                        auditeeMaturityBlock.classList.remove('d-none');
+                    } else {
+                        auditeeMaturityBlock.classList.add('d-none');
+                    }
+                }
+
+                const datasets = [{
+                    label: includeAuditeeDiagram ? 'Capability Level (Assessor)' : 'Capability Level',
+                    data: agreedData,
+                    fill: true,
+                    backgroundColor: 'rgba(54, 162, 235, 0.18)',
+                    borderColor: 'rgb(37, 99, 235)',
+                    pointBackgroundColor: 'rgb(37, 99, 235)',
+                    pointBorderColor: '#fff',
+                    pointHoverBackgroundColor: '#fff',
+                    pointHoverBorderColor: 'rgb(37, 99, 235)'
+                }];
+
+                if (includeAuditeeDiagram) {
+                    datasets.push({
+                        label: 'Self-Assessment Auditee (Tertinggi)',
+                        data: auditeeData,
+                        fill: true,
+                        backgroundColor: 'rgba(124, 58, 237, 0.14)',
+                        borderColor: 'rgb(124, 58, 237)',
+                        pointBackgroundColor: 'rgb(124, 58, 237)',
+                        pointBorderColor: '#fff',
+                        pointHoverBackgroundColor: '#fff',
+                        pointHoverBorderColor: 'rgb(124, 58, 237)'
+                    });
+                }
+
+                datasets.push({
+                    label: 'Target Capability',
+                    data: targetData,
+                    fill: true,
+                    backgroundColor: 'rgba(16, 185, 129, 0.18)',
+                    borderColor: 'rgb(16, 185, 129)',
+                    pointBackgroundColor: 'rgb(16, 185, 129)',
+                    pointBorderColor: '#fff',
+                    pointHoverBackgroundColor: '#fff',
+                    pointHoverBorderColor: 'rgb(16, 185, 129)'
+                }, {
+                    label: 'Maximum Capability',
+                    data: maxDataSliced,
+                    fill: true,
+                    backgroundColor: 'rgba(255, 159, 64, 0.25)',
+                    borderColor: 'rgb(255, 159, 64)',
+                    pointBackgroundColor: 'rgb(255, 159, 64)',
+                    pointBorderColor: '#fff',
+                    pointHoverBackgroundColor: '#fff',
+                    pointHoverBorderColor: 'rgb(255, 159, 64)'
+                });
 
                 this.diagramChartInstance = new Chart(ctx, {
                     type: 'radar',
                     data: {
                         labels,
-                        datasets: [{
-                            label: 'Capability Level',
-                            data: agreedData,
-                            fill: true,
-                            backgroundColor: 'rgba(54, 162, 235, 0.18)',
-                            borderColor: 'rgb(37, 99, 235)',
-                            pointBackgroundColor: 'rgb(37, 99, 235)',
-                            pointBorderColor: '#fff',
-                            pointHoverBackgroundColor: '#fff',
-                            pointHoverBorderColor: 'rgb(37, 99, 235)'
-                        }, {
-                            label: 'Target Capability',
-                            data: targetData,
-                            fill: true,
-                            backgroundColor: 'rgba(16, 185, 129, 0.18)',
-                            borderColor: 'rgb(16, 185, 129)',
-                            pointBackgroundColor: 'rgb(16, 185, 129)',
-                            pointBorderColor: '#fff',
-                            pointHoverBackgroundColor: '#fff',
-                            pointHoverBorderColor: 'rgb(16, 185, 129)'
-                        }, {
-                            label: 'Maximum Capability',
-                            data: maxDataSliced,
-                            fill: true,
-                            backgroundColor: 'rgba(255, 159, 64, 0.25)',
-                            borderColor: 'rgb(255, 159, 64)',
-                            pointBackgroundColor: 'rgb(255, 159, 64)',
-                            pointBorderColor: '#fff',
-                            pointHoverBackgroundColor: '#fff',
-                            pointHoverBorderColor: 'rgb(255, 159, 64)'
-                        }]
+                        datasets
                     },
                     options: {
                         responsive: true,
@@ -6953,7 +7688,19 @@
                             tooltip: {
                                 callbacks: {
                                     title: (tooltipItems) => tooltipItems[0]?.label || '',
-                                    label: (ctx) => `${ctx.dataset.label}: ${ctx.formattedValue}`
+                                    label: (ctx) => {
+                                        if (includeAuditeeDiagram && ctx.datasetIndex === 1) {
+                                            const agg = auditeeAggs[ctx.dataIndex];
+                                            if (agg && agg.hasRated && agg.maxEntry) {
+                                                const rangePart = agg.hasRange
+                                                    ? ` · Range: ${agg.minEntry.rating_string}–${agg.maxEntry.rating_string}`
+                                                    : '';
+                                                return `${ctx.dataset.label}: ${ctx.formattedValue} (${agg.maxEntry.rating_string} · ${agg.maxEntry.user_name}${rangePart})`;
+                                            }
+                                            return `${ctx.dataset.label}: 0 (Belum dinilai)`;
+                                        }
+                                        return `${ctx.dataset.label}: ${ctx.formattedValue}`;
+                                    }
                                 }
                             }
                         }
@@ -8060,6 +8807,359 @@
             padding: 0.28rem 0.68rem;
         }
 
+        .auditee-board {
+            border: 1px solid #e2e8f0;
+            border-radius: 0.85rem;
+            box-shadow: 0 2px 10px rgba(15, 43, 92, 0.04);
+            min-width: 0;
+            max-width: 100%;
+        }
+
+        .auditee-board > .card-body {
+            min-width: 0;
+        }
+
+        .auditee-board-header {
+            padding-bottom: 0.75rem;
+            border-bottom: 1px solid #edf2f7;
+        }
+
+        .auditee-board-collapse-btn {
+            border: 1px solid transparent;
+            background: transparent;
+            color: #64748b;
+            font-weight: 500;
+            padding: 0.25rem 0.55rem;
+            border-radius: 0.45rem;
+        }
+
+        .auditee-board-collapse-btn:hover {
+            background: #f1f5f9;
+            color: #0f2b5c;
+        }
+
+        .auditee-board-hint {
+            font-size: 0.78rem;
+            color: #64748b;
+        }
+
+        .auditee-board-table th,
+        .auditee-board-table td {
+            padding: 0.55rem 0.75rem;
+        }
+
+        .auditee-board-table thead th {
+            font-size: 0.74rem;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+            color: #475569;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .auditee-progress-track {
+            height: 6px;
+            border-radius: 999px;
+            background: #e9eef5;
+        }
+
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        .auditee-view-tabs {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+            padding: 0.2rem;
+            border-radius: 0.55rem;
+            background: #f1f5f9;
+            border: 1px solid #e2e8f0;
+        }
+
+        .auditee-view-tab {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            border: 1px solid transparent;
+            background: transparent;
+            color: #64748b;
+            font-size: 0.78rem;
+            font-weight: 600;
+            padding: 0.32rem 0.75rem;
+            border-radius: 0.4rem;
+            cursor: pointer;
+            transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .auditee-view-tab:hover {
+            color: #0f2b5c;
+        }
+
+        .auditee-view-tab.active {
+            background: #fff;
+            color: #0f2b5c;
+            border-color: #dbe3ef;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+        }
+
+        .auditee-view-tab:focus-visible {
+            outline: 3px solid #0f6ad9;
+            outline-offset: 2px;
+        }
+
+        .auditee-tab-count {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 1.3rem;
+            padding: 0.06rem 0.42rem;
+            border-radius: 999px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            background: #e2e8f0;
+            color: #334155;
+        }
+
+        .auditee-view-tab.active .auditee-tab-count {
+            background: #e8f1ff;
+            color: #0f6ad9;
+        }
+
+        .auditee-summary-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.22rem 0.65rem;
+            border-radius: 999px;
+            font-size: 0.75rem;
+            color: #475569;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .auditee-summary-chip.is-success {
+            background: #f0fdf4;
+            border-color: #bbf7d0;
+            color: #166534;
+        }
+
+        .gamo-matrix-scroll {
+            max-block-size: min(460px, 65vh);
+            overflow: auto;
+            border: 1px solid #e2e8f0;
+            border-radius: 0.65rem;
+            background: #fff;
+        }
+
+        .gamo-matrix-table {
+            border-collapse: separate;
+            border-spacing: 0;
+        }
+
+        .gamo-matrix-table th,
+        .gamo-matrix-table td {
+            border: 0;
+            border-right: 1px solid #edf2f7;
+            border-bottom: 1px solid #edf2f7;
+            padding: 0.48rem 0.75rem;
+        }
+
+        .gamo-matrix-table th:last-child,
+        .gamo-matrix-table td:last-child {
+            border-right: 0;
+        }
+
+        .gamo-matrix-table tfoot th,
+        .gamo-matrix-table tfoot td {
+            border-top: 2px solid #e2e8f0;
+            border-bottom: 0;
+            background: #f8fafc;
+            padding-block: 0.52rem;
+        }
+
+        .gamo-matrix-table thead th {
+            position: sticky;
+            inset-block-start: 0;
+            z-index: 2;
+            background: #f8fafc;
+            border-bottom: 1px solid #cbd5e1;
+            font-size: 0.76rem;
+            font-weight: 700;
+            color: #0f2b5c;
+            white-space: nowrap;
+            padding-block: 0.55rem;
+        }
+
+        .gamo-matrix-table .gamo-matrix-sticky-col {
+            position: sticky;
+            inset-inline-start: 0;
+            z-index: 1;
+            background: #fff;
+            min-width: 190px;
+            max-width: 245px;
+            border-right: 1px solid #e2e8f0;
+        }
+
+        .gamo-matrix-gamo-label {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            text-align: left;
+            gap: 0.08rem;
+            line-height: 1.25;
+        }
+
+        .gamo-matrix-gamo-code {
+            display: inline-block;
+            font-size: 0.875rem;
+            line-height: 1.3;
+            text-align: left;
+            border: 0;
+            max-width: 100%;
+        }
+
+        .gamo-matrix-gamo-name {
+            max-width: 215px;
+            font-size: 0.72rem;
+            font-weight: 400;
+            color: #64748b;
+            text-align: left;
+        }
+
+        .gamo-matrix-table thead th.gamo-matrix-sticky-col {
+            z-index: 3;
+            background: #f8fafc;
+        }
+
+        .gamo-matrix-table tfoot th.gamo-matrix-sticky-col {
+            background: #f8fafc;
+        }
+
+        .gamo-matrix-table tbody tr:hover td,
+        .gamo-matrix-table tbody tr:hover th.gamo-matrix-sticky-col {
+            background-color: #f8fbff;
+        }
+
+        .gamo-matrix-user-col {
+            min-width: 130px;
+        }
+
+        .gamo-matrix-total-col {
+            min-width: 88px;
+        }
+
+        .gamo-matrix-cell.is-unassigned {
+            background-color: #fcfdff;
+        }
+
+        .gamo-matrix-empty-dash {
+            color: #cbd5e1;
+            font-weight: 500;
+            user-select: none;
+        }
+
+        .auditee-self-row > td {
+            background-color: #f4f8ff;
+        }
+
+        .gamo-matrix-table .auditee-self-col {
+            background-color: #f4f8ff;
+        }
+
+        .gamo-matrix-table thead th.auditee-self-col,
+        .gamo-matrix-table tfoot td.auditee-self-col {
+            background-color: #eaf2ff;
+        }
+
+        .gamo-matrix-pill {
+            min-width: 54px;
+            justify-content: center;
+            padding: 0.2rem 0.55rem;
+            font-size: 0.73rem;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .gamo-matrix-score-sep {
+            opacity: 0.65;
+            font-weight: 500;
+        }
+
+        .gamo-matrix-score {
+            font-weight: 700;
+            letter-spacing: 0.01em;
+        }
+
+        .gamo-matrix-all-col {
+            min-width: 118px;
+            background: #eef4ff !important;
+            color: #0f2b5c;
+            border-right: 2px solid #cbd5e1 !important;
+        }
+
+        .gamo-matrix-all-cell,
+        .gamo-matrix-all-foot {
+            background: #f8faff !important;
+            border-right: 2px solid #cbd5e1 !important;
+        }
+
+        .gamo-all-score-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0.18rem 0.55rem;
+            border-radius: 999px;
+            font-size: 0.74rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .gamo-all-score-badge.level-score-0 { background: #dc2626; color: #fff; }
+        .gamo-all-score-badge.level-score-1 { background: #ea580c; color: #fff; }
+        .gamo-all-score-badge.level-score-2 { background: #facc15; color: #1e293b; }
+        .gamo-all-score-badge.level-score-3 { background: #6ee7b7; color: #064e3b; }
+        .gamo-all-score-badge.level-score-4 { background: #15803d; color: #fff; }
+        .gamo-all-score-badge.level-score-5 { background: #1d4ed8; color: #fff; }
+
+        .gamo-all-range-text {
+            margin-top: 0.18rem;
+            font-size: 0.68rem;
+            color: #475569;
+            font-weight: 500;
+            white-space: nowrap;
+        }
+
+        .gamo-all-empty-zero {
+            color: #94a3b8;
+            font-weight: 600;
+            font-size: 0.8rem;
+        }
+
+        .recap-highest-btn.active,
+        .recap-highest-btn[aria-pressed="true"] {
+            background-color: #0f6ad9;
+            border-color: #0f6ad9;
+            color: #fff;
+        }
+
+        .recap-auditee-maturity-cell {
+            background-color: #6d28d9 !important;
+            color: #fff !important;
+        }
+
+        .recap-range-chip {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.08rem 0.42rem;
+            border-radius: 999px;
+            font-size: 0.68rem;
+            font-weight: 600;
+            background: #eef2ff;
+            color: #4338ca;
+            border: 1px solid #c7d2fe;
+        }
+
         @media (max-width: 991.98px) {
             .domain-tabs-wrapper.is-sticky {
                 left: 0.75rem !important;
@@ -8846,6 +9946,7 @@
             border-left: 1px solid #d9d9d9;
         }
 
+
         .auditee-subgrid-head > div {
             font-size: 0.7rem;
             padding: 0.3rem 0.5rem;
@@ -8891,6 +9992,12 @@
             font-weight: 700;
             font-size: 0.75rem;
             flex-shrink: 0;
+        }
+
+        .auditee-avatar.auditee-avatar-xs {
+            width: 1.5rem;
+            height: 1.5rem;
+            font-size: 0.65rem;
         }
 
         .auditee-color-0 { background: #0f6ad9; }

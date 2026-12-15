@@ -7,6 +7,8 @@ use App\Models\MstObjective;
 use App\Models\SelfAssessmentAssignment;
 use App\Models\SelfAssessmentEntry;
 use App\Models\TrsActivityeval;
+use App\Models\TrsEvalDetail;
+use App\Models\TrsScoping;
 use App\Models\User;
 use App\Services\Assessment\Eval\ActivityEvaluationService;
 use App\Services\Assessment\Evidence\AssessmentEvidenceService;
@@ -116,23 +118,116 @@ class SelfAssessmentReviewService
      * for the Assessor's official assessment detail page. Answers are suggestions only:
      * nothing here writes to trs_activityeval.
      *
+     * @param  Collection<int, MstObjective>|null  $scopeObjectives
      * @return array{
      *     auditees: list<array<string, mixed>>,
      *     answers: array<int, list<array<string, mixed>>>,
      *     assigned_gamos: list<string>,
-     *     gamo_scores: array<string, list<array<string, mixed>>>
+     *     gamo_scores: array<string, list<array<string, mixed>>>,
+     *     gamo_matrix: array{
+     *         users: list<array<string, mixed>>,
+     *         rows: list<array<string, mixed>>,
+     *         total_gamos: int,
+     *         covered_gamos: int,
+     *         completed_gamos: int,
+     *         uncovered_gamos: int
+     *     }
      * }
      */
-    public function buildAnswerBoard(MstEval $evaluation): array
+    public function buildAnswerBoard(MstEval $evaluation, ?Collection $scopeObjectives = null): array
     {
+        return $this->buildProgressBoard(
+            evaluation: $evaluation,
+            scopeObjectives: $scopeObjectives,
+            currentUser: null,
+            includeAnswers: true,
+            includeScores: true,
+            includeEmails: true
+        );
+    }
+
+    /**
+     * Read-only peer progress board (Per Auditee & Matriks GAMO x User) for Auditee Self-Assessment mode.
+     * Excludes emails, capability scores, raw activity ratings, evidence, and notes.
+     *
+     * @param  Collection<int, MstObjective>|null  $scopeObjectives
+     * @return array{
+     *     auditees: list<array<string, mixed>>,
+     *     answers: array<int, list<array<string, mixed>>>,
+     *     assigned_gamos: list<string>,
+     *     gamo_scores: array<string, list<array<string, mixed>>>,
+     *     gamo_matrix: array{
+     *         users: list<array<string, mixed>>,
+     *         rows: list<array<string, mixed>>,
+     *         total_gamos: int,
+     *         covered_gamos: int,
+     *         completed_gamos: int,
+     *         uncovered_gamos: int
+     *     }
+     * }
+     */
+    public function buildPeerProgressBoard(MstEval $evaluation, User $currentUser, ?Collection $scopeObjectives = null): array
+    {
+        return $this->buildProgressBoard(
+            evaluation: $evaluation,
+            scopeObjectives: $scopeObjectives,
+            currentUser: $currentUser,
+            includeAnswers: false,
+            includeScores: false,
+            includeEmails: false
+        );
+    }
+
+    /**
+     * Shared builder for Assessor answer board and Auditee read-only peer progress board.
+     *
+     * @param  Collection<int, MstObjective>|null  $scopeObjectives
+     * @return array{
+     *     auditees: list<array<string, mixed>>,
+     *     answers: array<int, list<array<string, mixed>>>,
+     *     assigned_gamos: list<string>,
+     *     gamo_scores: array<string, list<array<string, mixed>>>,
+     *     gamo_matrix: array{
+     *         users: list<array<string, mixed>>,
+     *         rows: list<array<string, mixed>>,
+     *         total_gamos: int,
+     *         covered_gamos: int,
+     *         completed_gamos: int,
+     *         uncovered_gamos: int
+     *     }
+     * }
+     */
+    private function buildProgressBoard(
+        MstEval $evaluation,
+        ?Collection $scopeObjectives,
+        ?User $currentUser,
+        bool $includeAnswers,
+        bool $includeScores,
+        bool $includeEmails
+    ): array {
+        $userColumns = $includeEmails ? 'user:id,name,email' : 'user:id,name';
+
         $assignments = SelfAssessmentAssignment::query()
             ->where('eval_id', $evaluation->eval_id)
-            ->with(['user:id,name,email', 'gamos', 'entries'])
+            ->with([$userColumns, 'gamos', 'entries'])
             ->orderBy('id')
             ->get();
 
         if ($assignments->isEmpty()) {
-            return ['auditees' => [], 'answers' => [], 'assigned_gamos' => [], 'gamo_scores' => []];
+            return [
+                'auditees' => [],
+                'answers' => [],
+                'assigned_gamos' => [],
+                'gamo_scores' => [],
+                'gamo_matrix' => [
+                    'users' => [],
+                    'rows' => [],
+                    'total_gamos' => 0,
+                    'covered_gamos' => 0,
+                    'completed_gamos' => 0,
+                    'uncovered_gamos' => 0,
+                ],
+            ];
         }
 
         $assignedGamos = $assignments
@@ -143,12 +238,25 @@ class SelfAssessmentReviewService
             ->all();
 
         $focusAreaId = (int) ($evaluation->focus_area_id ?: 1);
-        $objectivesById = MstObjective::query()
-            ->where('focus_area_id', $focusAreaId)
-            ->whereIn('objective_id', $assignedGamos)
-            ->with('practices.activities')
-            ->get()
-            ->keyBy(fn (MstObjective $objective): string => strtoupper(trim((string) $objective->objective_id)));
+        $matrixObjectives = $scopeObjectives !== null
+            ? $scopeObjectives->values()
+            : $this->resolveScopeObjectives($evaluation, $focusAreaId);
+        $matrixObjectives = $this->sortObjectivesInCobitOrder($matrixObjectives);
+
+        $objectivesById = $matrixObjectives->keyBy(
+            fn (MstObjective $objective): string => strtoupper(trim((string) $objective->objective_id))
+        );
+
+        $missingAssignedGamos = array_values(array_diff($assignedGamos, $objectivesById->keys()->all()));
+        if ($missingAssignedGamos !== []) {
+            $extraObjectives = MstObjective::query()
+                ->where('focus_area_id', $focusAreaId)
+                ->whereIn('objective_id', $missingAssignedGamos)
+                ->with('practices.activities')
+                ->get()
+                ->keyBy(fn (MstObjective $objective): string => strtoupper(trim((string) $objective->objective_id)));
+            $objectivesById = $objectivesById->merge($extraObjectives);
+        }
 
         $activityObjectiveMap = collect();
         $activityIdsByObjective = [];
@@ -181,14 +289,18 @@ class SelfAssessmentReviewService
                     continue;
                 }
 
+                if ($entry->level_achieved !== null) {
+                    $ratedCount++;
+                }
+
+                if (! $includeAnswers) {
+                    continue;
+                }
+
                 $evidenceNames = $entry->normalizedEvidenceNames();
                 $noteText = $entry->normalizedNotes();
                 if ($entry->level_achieved === null && $evidenceNames === [] && $noteText === null) {
                     continue;
-                }
-
-                if ($entry->level_achieved !== null) {
-                    $ratedCount++;
                 }
 
                 $answers[(int) $entry->activity_id][] = [
@@ -212,41 +324,58 @@ class SelfAssessmentReviewService
             foreach ($allowedObjectiveIds as $objectiveId) {
                 $objective = $objectivesById->get($objectiveId);
                 if (! $objective) {
+                    $fallbackStatus = $this->resolveBoardGamoStatus($isSubmitted, 0);
                     $gamoProgress[$objectiveId] = [
                         'objective_id' => $objectiveId,
                         'unlocked_rated_count' => 0,
                         'unlocked_total_activities' => 0,
                         'total_activities' => 0,
                         'percent' => 0,
-                        'status' => 'not_started',
-                        'status_label' => 'Belum Dinilai',
+                        'status' => $fallbackStatus,
+                        'status_label' => $this->resolveBoardGamoStatusLabel($fallbackStatus),
                         'unlocked_levels' => [],
                     ];
                     continue;
                 }
 
                 $progress = $objectiveAssessment->calculateUnlockedProgress($objective, $entriesByActivity);
+                $boardStatus = $this->resolveBoardGamoStatus(
+                    $isSubmitted,
+                    (int) ($progress['unlocked_rated_count'] ?? 0)
+                );
+                $progress['status'] = $boardStatus;
+                $progress['status_label'] = $this->resolveBoardGamoStatusLabel($boardStatus);
                 $gamoProgress[$objectiveId] = $progress;
                 $unlockedRatedTotal += $progress['unlocked_rated_count'];
                 $unlockedActivitiesTotal += $progress['unlocked_total_activities'];
 
-                $gamoScores[$objectiveId][] = $this->buildGamoScoreRow(
-                    $index,
-                    $userName,
-                    $assignment,
-                    $objective,
-                    $activityIdsByObjective[$objectiveId] ?? [],
-                    $entriesByActivity,
-                    $objectiveAssessment
-                );
+                if ($includeScores) {
+                    $scoreRow = $this->buildGamoScoreRow(
+                        $index,
+                        $userName,
+                        $assignment,
+                        $objective,
+                        $activityIdsByObjective[$objectiveId] ?? [],
+                        $entriesByActivity,
+                        $objectiveAssessment
+                    );
+                    $gamoScores[$objectiveId][] = $scoreRow;
+                    $gamoProgress[$objectiveId]['rating_string'] = $scoreRow['rating_string'];
+                    $gamoProgress[$objectiveId]['capability_level'] = $scoreRow['level'];
+                    $gamoProgress[$objectiveId]['value_label'] = $scoreRow['value_label'];
+                    $gamoProgress[$objectiveId]['value_numeric'] = (float) $scoreRow['value_label'];
+                    $gamoProgress[$objectiveId]['user_name'] = $userName;
+                }
             }
 
             $auditees[] = [
                 'assignment_id' => (int) $assignment->id,
                 'auditee_index' => $index,
+                'is_current_user' => $currentUser !== null && (int) $assignment->user_id === (int) $currentUser->id,
+                'is_submitted' => $isSubmitted,
                 'name' => $userName,
                 'initials' => $this->initials($userName),
-                'email' => $assignment->user?->email ?? '-',
+                'email' => $includeEmails ? ($assignment->user?->email ?? '-') : null,
                 'objective_ids' => $allowedObjectiveIds,
                 'status_label' => $assignment->statusLabel(),
                 'status_badge_class' => $assignment->statusBadgeClass(),
@@ -265,6 +394,314 @@ class SelfAssessmentReviewService
             'answers' => $answers,
             'assigned_gamos' => $assignedGamos,
             'gamo_scores' => $gamoScores,
+            'gamo_matrix' => $this->buildGamoMatrix($matrixObjectives, $auditees, $includeAnswers, $includeScores),
+        ];
+    }
+
+    /**
+     * Resolve scope objectives for an evaluation when caller did not pre-load them.
+     *
+     * @return Collection<int, MstObjective>
+     */
+    private function resolveScopeObjectives(MstEval $evaluation, int $focusAreaId): Collection
+    {
+        $allScopes = TrsScoping::query()
+            ->where('eval_id', $evaluation->eval_id)
+            ->orderBy('id')
+            ->get();
+
+        $activeScope = $allScopes->first();
+        $selectedDomains = $activeScope
+            ? TrsEvalDetail::query()->where('scoping_id', $activeScope->id)->pluck('domain_id')->unique()->all()
+            : TrsEvalDetail::query()->whereIn('scoping_id', $allScopes->pluck('id'))->pluck('domain_id')->unique()->all();
+
+        $query = MstObjective::query()
+            ->where('focus_area_id', $focusAreaId)
+            ->with(['practices.activities']);
+
+        if ($selectedDomains !== []) {
+            $query->where(function ($builder) use ($selectedDomains): void {
+                foreach ($selectedDomains as $domain) {
+                    $domain = trim((string) $domain);
+                    if ($domain === '') {
+                        continue;
+                    }
+                    if (in_array(strtoupper($domain), ['EDM', 'APO', 'BAI', 'DSS', 'MEA'], true)) {
+                        $builder->orWhere('objective_id', 'like', $domain.'%');
+                    } else {
+                        $builder->orWhere('objective_id', $domain);
+                    }
+                }
+            });
+        }
+
+        return $query->get();
+    }
+
+    /**
+     * @param  Collection<int, MstObjective>  $objectives
+     * @return Collection<int, MstObjective>
+     */
+    private function sortObjectivesInCobitOrder(Collection $objectives): Collection
+    {
+        $domainOrder = ['EDM' => 1, 'APO' => 2, 'BAI' => 3, 'DSS' => 4, 'MEA' => 5];
+
+        return $objectives
+            ->sortBy(function (MstObjective $objective) use ($domainOrder): string {
+                $id = strtoupper(trim((string) $objective->objective_id));
+                $domain = preg_replace('/\d+/', '', $id) ?: $id;
+                $rank = $domainOrder[$domain] ?? 99;
+
+                return sprintf('%02d_%s', $rank, $id);
+            }, SORT_NATURAL)
+            ->values();
+    }
+
+    /**
+     * Build a GAMO x User matrix covering every GAMO in the active assessment scope.
+     *
+     * @param  Collection<int, MstObjective>  $matrixObjectives
+     * @param  list<array<string, mixed>>  $auditees
+     * @return array{
+     *     users: list<array<string, mixed>>,
+     *     rows: list<array<string, mixed>>,
+     *     total_gamos: int,
+     *     covered_gamos: int,
+     *     completed_gamos: int,
+     *     uncovered_gamos: int,
+     *     all_avg_level: float|null,
+     *     all_avg_level_label: string|null,
+     *     all_rated_gamos_count: int
+     * }
+     */
+    private function buildGamoMatrix(
+        Collection $matrixObjectives,
+        array $auditees,
+        bool $includeObjectiveNames = true,
+        bool $includeScores = false
+    ): array {
+        $userCompletedCounts = [];
+        $userAssignedCounts = [];
+        foreach ($auditees as $auditee) {
+            $assignmentId = (int) $auditee['assignment_id'];
+            $userCompletedCounts[$assignmentId] = 0;
+            $userAssignedCounts[$assignmentId] = 0;
+        }
+
+        $rows = [];
+        $coveredGamos = 0;
+        $completedGamos = 0;
+        $uncoveredGamos = 0;
+        $sumMaxLevels = 0;
+        $ratedGamosCount = 0;
+
+        foreach ($matrixObjectives as $objective) {
+            $objectiveId = strtoupper(trim((string) $objective->objective_id));
+            $objectiveName = $includeObjectiveNames
+                ? trim((string) ($objective->objective ?? ''), '" ')
+                : '';
+
+            $cells = [];
+            $completedCount = 0;
+            $inProgressCount = 0;
+            $notStartedCount = 0;
+            $assignedCount = 0;
+
+            foreach ($auditees as $auditee) {
+                $assignmentId = (int) $auditee['assignment_id'];
+                $isAssigned = in_array($objectiveId, $auditee['objective_ids'] ?? [], true);
+
+                if (! $isAssigned) {
+                    $cells[$assignmentId] = [
+                        'assigned' => false,
+                        'status' => 'unassigned',
+                        'status_label' => 'Tidak Ditugaskan',
+                        'rated_count' => 0,
+                        'total_activities' => 0,
+                        'percent' => 0,
+                        'unlocked_levels' => [],
+                        'rating_string' => null,
+                    ];
+                    continue;
+                }
+
+                $assignedCount++;
+                $userAssignedCounts[$assignmentId]++;
+                $stat = $auditee['gamo_progress'][$objectiveId] ?? [
+                    'unlocked_rated_count' => 0,
+                    'unlocked_total_activities' => 0,
+                    'percent' => 0,
+                    'status' => 'not_started',
+                    'status_label' => 'Belum Dinilai',
+                    'unlocked_levels' => [],
+                ];
+
+                $status = (string) ($stat['status'] ?? 'not_started');
+                if ($status === 'complete') {
+                    $completedCount++;
+                    $userCompletedCounts[$assignmentId]++;
+                } elseif ($status === 'in_progress') {
+                    $inProgressCount++;
+                } else {
+                    $notStartedCount++;
+                }
+
+                $cells[$assignmentId] = [
+                    'assigned' => true,
+                    'status' => $status,
+                    'status_label' => (string) ($stat['status_label'] ?? 'Belum Dinilai'),
+                    'rated_count' => (int) ($stat['unlocked_rated_count'] ?? 0),
+                    'total_activities' => (int) ($stat['unlocked_total_activities'] ?? 0),
+                    'percent' => (int) ($stat['percent'] ?? 0),
+                    'unlocked_levels' => $stat['unlocked_levels'] ?? [],
+                    'rating_string' => $stat['rating_string'] ?? null,
+                ];
+            }
+
+            if ($assignedCount > 0) {
+                $coveredGamos++;
+            } else {
+                $uncoveredGamos++;
+            }
+            if ($completedCount > 0) {
+                $completedGamos++;
+            }
+
+            $allSummary = null;
+            if ($includeScores) {
+                $allSummary = $this->summarizeRowHighestAndRange($auditees, $objectiveId, $assignedCount);
+                $sumMaxLevels += (int) $allSummary['max_level'];
+                if ($allSummary['has_rated']) {
+                    $ratedGamosCount++;
+                }
+            }
+
+            $rows[] = [
+                'objective_id' => $objectiveId,
+                'objective_name' => $objectiveName,
+                'cells' => $cells,
+                'all_summary' => $allSummary,
+                'completed_count' => $completedCount,
+                'in_progress_count' => $inProgressCount,
+                'not_started_count' => $notStartedCount,
+                'assigned_count' => $assignedCount,
+            ];
+        }
+
+        $users = array_map(function (array $auditee) use ($userCompletedCounts, $userAssignedCounts): array {
+            $assignmentId = (int) $auditee['assignment_id'];
+
+            return [
+                'assignment_id' => $assignmentId,
+                'auditee_index' => $auditee['auditee_index'],
+                'is_current_user' => (bool) ($auditee['is_current_user'] ?? false),
+                'name' => $auditee['name'],
+                'initials' => $auditee['initials'],
+                'email' => $auditee['email'],
+                'completed_gamos_count' => $userCompletedCounts[$assignmentId] ?? 0,
+                'assigned_gamos_count' => $userAssignedCounts[$assignmentId] ?? 0,
+            ];
+        }, $auditees);
+
+        $totalGamos = count($rows);
+        $allAvgLevel = ($includeScores && $totalGamos > 0)
+            ? round($sumMaxLevels / $totalGamos, 2)
+            : ($includeScores ? 0.0 : null);
+
+        return [
+            'users' => $users,
+            'rows' => $rows,
+            'total_gamos' => $totalGamos,
+            'covered_gamos' => $coveredGamos,
+            'completed_gamos' => $completedGamos,
+            'uncovered_gamos' => $uncoveredGamos,
+            'all_avg_level' => $allAvgLevel,
+            'all_avg_level_label' => $allAvgLevel !== null ? number_format($allAvgLevel, 2, '.', '') : null,
+            'all_rated_gamos_count' => $includeScores ? $ratedGamosCount : 0,
+        ];
+    }
+
+    /**
+     * Summarize highest score and min-max range across rated auditees for one GAMO row.
+     *
+     * @param  list<array<string, mixed>>  $auditees
+     * @return array{
+     *     has_rated: bool,
+     *     rated_respondents_count: int,
+     *     assigned_count: int,
+     *     max_level: int,
+     *     max_value_label: string,
+     *     max_rating_string: string,
+     *     max_user_name: string|null,
+     *     min_level: int,
+     *     min_value_label: string,
+     *     min_rating_string: string,
+     *     min_user_name: string|null,
+     *     has_range: bool
+     * }
+     */
+    private function summarizeRowHighestAndRange(array $auditees, string $objectiveId, int $assignedCount): array
+    {
+        $ratedCandidates = [];
+        foreach ($auditees as $auditee) {
+            if (! in_array($objectiveId, $auditee['objective_ids'] ?? [], true)) {
+                continue;
+            }
+            $stat = $auditee['gamo_progress'][$objectiveId] ?? null;
+            if (! is_array($stat) || (int) ($stat['unlocked_rated_count'] ?? 0) <= 0) {
+                continue;
+            }
+
+            $ratedCandidates[] = [
+                'level' => (int) ($stat['capability_level'] ?? 0),
+                'value_numeric' => (float) ($stat['value_numeric'] ?? 0.0),
+                'value_label' => (string) ($stat['value_label'] ?? '0.00'),
+                'rating_string' => (string) ($stat['rating_string'] ?? '0N'),
+                'rated_count' => (int) ($stat['unlocked_rated_count'] ?? 0),
+                'user_name' => (string) ($stat['user_name'] ?? $auditee['name'] ?? 'Auditee'),
+            ];
+        }
+
+        if ($ratedCandidates === []) {
+            return [
+                'has_rated' => false,
+                'rated_respondents_count' => 0,
+                'assigned_count' => $assignedCount,
+                'max_level' => 0,
+                'max_value_label' => '0.00',
+                'max_rating_string' => '0N',
+                'max_user_name' => null,
+                'min_level' => 0,
+                'min_value_label' => '0.00',
+                'min_rating_string' => '0N',
+                'min_user_name' => null,
+                'has_range' => false,
+            ];
+        }
+
+        usort($ratedCandidates, static function (array $a, array $b): int {
+            return [$a['level'], $a['value_numeric'], $a['rated_count']]
+                <=> [$b['level'], $b['value_numeric'], $b['rated_count']];
+        });
+
+        $min = $ratedCandidates[0];
+        $max = $ratedCandidates[count($ratedCandidates) - 1];
+        $hasRange = count($ratedCandidates) > 1
+            && ($min['level'] !== $max['level'] || $min['rating_string'] !== $max['rating_string']);
+
+        return [
+            'has_rated' => true,
+            'rated_respondents_count' => count($ratedCandidates),
+            'assigned_count' => $assignedCount,
+            'max_level' => $max['level'],
+            'max_value_label' => $max['value_label'],
+            'max_rating_string' => $max['rating_string'],
+            'max_user_name' => $max['user_name'],
+            'min_level' => $min['level'],
+            'min_value_label' => $min['value_label'],
+            'min_rating_string' => $min['rating_string'],
+            'min_user_name' => $min['user_name'],
+            'has_range' => $hasRange,
         ];
     }
 
@@ -392,6 +829,24 @@ class SelfAssessmentReviewService
             'value_label' => (string) $metrics['display_value_label'],
             'rating_string' => (string) $metrics['rating_string'],
         ];
+    }
+
+    private function resolveBoardGamoStatus(bool $isSubmitted, int $ratedCount): string
+    {
+        if ($isSubmitted) {
+            return 'complete';
+        }
+
+        return $ratedCount > 0 ? 'in_progress' : 'not_started';
+    }
+
+    private function resolveBoardGamoStatusLabel(string $boardStatus): string
+    {
+        return match ($boardStatus) {
+            'complete' => 'Submitted',
+            'in_progress' => 'Draft',
+            default => 'Belum Dinilai',
+        };
     }
 
     private function initials(string $name): string

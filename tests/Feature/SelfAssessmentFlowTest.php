@@ -569,6 +569,7 @@ class SelfAssessmentFlowTest extends TestCase
         $response = $this->actingAs($auditee)
             ->get('/assessment/'.$evaluation->encrypted_id.'/self-assessment')
             ->assertOk()
+            ->assertSee('Rating Auditee')
             ->assertSee('Rating Auditor')
             ->assertSee('Notes Auditor')
             ->assertSee('Hide Auditor')
@@ -782,6 +783,190 @@ class SelfAssessmentFlowTest extends TestCase
             ->assertSee('data-gamo-badge="APO12"', false)
             ->assertSee('id="gamo-tracker-summary"', false)
             ->assertSee('id="gamo-progress-badge-EDM01"', false);
+    }
+
+    public function test_auditee_board_includes_gamo_by_user_matrix_covering_all_scope_gamos_and_completion_counts(): void
+    {
+        $assessor = $this->makeUser('assessor@example.com', UserRole::User, UserAccessProfile::Assessor, [1]);
+        $auditeeA = $this->makeUser('auditee.alpha@example.com', UserRole::User, UserAccessProfile::Viewer, [1]);
+        $auditeeB = $this->makeUser('auditee.beta@example.com', UserRole::User, UserAccessProfile::Viewer, [1]);
+
+        // Scope has EDM01, APO12, and BAI01; BAI01 stays unassigned to verify uncovered GAMOs appear in matrix.
+        $evaluation = $this->makeEvaluation($assessor->id, 1, '2026', ['EDM01', 'APO12', 'BAI01']);
+
+        $this->actingAs($assessor);
+        $this->post('/assessment/assignments', [
+            'organization_id' => 1,
+            'eval_id' => $evaluation->eval_id,
+            'user_id' => $auditeeA->id,
+            'objective_ids' => ['EDM01', 'APO12'],
+        ])->assertRedirect();
+        $this->post('/assessment/assignments', [
+            'organization_id' => 1,
+            'eval_id' => $evaluation->eval_id,
+            'user_id' => $auditeeB->id,
+            'objective_ids' => ['EDM01'],
+        ])->assertRedirect();
+
+        // Auditee A finishes EDM01 (1/1) and leaves APO12 unrated (0/1).
+        $this->actingAs($auditeeA)->postJson('/assessment/'.$evaluation->encrypted_id.'/self-assessment/save', [
+            'assessmentData' => [
+                'EDM01' => [2 => ['activities' => [101 => 1.0]]],
+            ],
+        ])->assertOk();
+
+        // Auditee B finishes EDM01 (1/1).
+        $this->actingAs($auditeeB)->postJson('/assessment/'.$evaluation->encrypted_id.'/self-assessment/submit', [
+            'assessmentData' => [
+                'EDM01' => [2 => ['activities' => [101 => 2 / 3]]],
+            ],
+        ])->assertOk();
+
+        $html = $this->actingAs($assessor)
+            ->get('/assessment/'.$evaluation->encrypted_id)
+            ->assertOk()
+            ->assertSee('id="auditee-tab-per-user"', false)
+            ->assertSee('id="auditee-tab-gamo-matrix"', false)
+            ->assertSee('Matriks GAMO × User')
+            ->assertSee('id="auditee-panel-gamo-matrix"', false)
+            ->assertSee('All (Tertinggi)')
+            ->assertSee('id="btn-recap-auditee-highest"', false)
+            ->assertSee('id="btn-diagram-toggle-auditee"', false)
+            ->assertSee('id="diagram-auditee-maturity-value"', false)
+            ->assertSee('Self-Assessment Auditee (Tertinggi)')
+            ->getContent();
+
+        $dom = new \DOMDocument();
+        @$dom->loadHTML($html);
+        $xpath = new \DOMXPath($dom);
+
+        // Matrix panel starts hidden while Per Auditee tab is selected.
+        $matrixPanel = $xpath->query('//*[@id="auditee-panel-gamo-matrix"]')->item(0);
+        $this->assertNotNull($matrixPanel);
+        $this->assertTrue($matrixPanel->hasAttribute('hidden'));
+
+        // All 3 scope GAMOs appear in COBIT domain order: EDM01, APO12, BAI01.
+        $rowButtons = $xpath->query('//table[contains(@class, "gamo-matrix-table")]/tbody/tr/th[1]//button[@data-jump-gamo]');
+        $rowCodes = [];
+        foreach ($rowButtons as $btn) {
+            $rowCodes[] = trim($btn->getAttribute('data-jump-gamo'));
+        }
+        $this->assertSame(['EDM01', 'APO12', 'BAI01'], $rowCodes);
+
+        $rows = $xpath->query('//table[contains(@class, "gamo-matrix-table")]/tbody/tr');
+        $this->assertSame(3, $rows->length);
+
+        // Row 1 (EDM01): Auditee A is Draft (1/1 - 2F without ✓), Auditee B is Submitted (✓ 1/1 - 2L), Jumlah = 1/2.
+        $edmRow = $rows->item(0);
+        $edmInProgressPills = $xpath->query('.//span[contains(@class, "gamo-status-in-progress")]', $edmRow);
+        $edmCompletePills = $xpath->query('.//span[contains(@class, "gamo-status-complete")]', $edmRow);
+        $this->assertSame(1, $edmInProgressPills->length);
+        $this->assertSame(1, $edmCompletePills->length);
+        $this->assertSame('1/1 - 2F', trim(preg_replace('/\s+/', ' ', $edmInProgressPills->item(0)->textContent)));
+        $this->assertSame('✓ 1/1 - 2L', trim(preg_replace('/\s+/', ' ', $edmCompletePills->item(0)->textContent)));
+        $edmTotal = preg_replace('/\s+/', '', $xpath->query('./td[contains(@class, "gamo-matrix-total-cell")]', $edmRow)->item(0)->textContent);
+        $this->assertSame('1/2', $edmTotal);
+        $edmAll = trim(preg_replace('/\s+/', ' ', $xpath->query('./td[contains(@class, "gamo-matrix-all-cell")]', $edmRow)->item(0)->textContent));
+        $this->assertSame('2 · 2F Range: 2L – 2F', $edmAll);
+
+        // Row 2 (APO12): Auditee A 0/1 not_started (without 0N suffix), Auditee B unassigned, All = 0, Jumlah = 0/1.
+        $apoRow = $rows->item(1);
+        $apoNotStartedPills = $xpath->query('.//span[contains(@class, "gamo-status-not-started")]', $apoRow);
+        $this->assertSame(1, $apoNotStartedPills->length);
+        $this->assertSame('0/1', trim(preg_replace('/\s+/', ' ', $apoNotStartedPills->item(0)->textContent)));
+        $this->assertSame(1, $xpath->query('./td[contains(@class, "is-unassigned")]', $apoRow)->length);
+        $apoAll = trim(preg_replace('/\s+/', ' ', $xpath->query('./td[contains(@class, "gamo-matrix-all-cell")]', $apoRow)->item(0)->textContent));
+        $this->assertSame('0', $apoAll);
+        $apoTotal = preg_replace('/\s+/', '', $xpath->query('./td[contains(@class, "gamo-matrix-total-cell")]', $apoRow)->item(0)->textContent);
+        $this->assertSame('0/1', $apoTotal);
+
+        // Row 3 (BAI01): both unassigned, All = 0, Jumlah = —.
+        $baiRow = $rows->item(2);
+        $this->assertSame(2, $xpath->query('./td[contains(@class, "is-unassigned")]', $baiRow)->length);
+        $baiAll = trim(preg_replace('/\s+/', ' ', $xpath->query('./td[contains(@class, "gamo-matrix-all-cell")]', $baiRow)->item(0)->textContent));
+        $this->assertSame('0', $baiAll);
+        $baiTotal = trim(preg_replace('/\s+/', ' ', $xpath->query('./td[contains(@class, "gamo-matrix-total-cell")]', $baiRow)->item(0)->textContent));
+        $this->assertSame('—', $baiTotal);
+
+        // Column headers: All (Tertinggi) sits directly to the left of the first Auditee column.
+        $headers = $xpath->query('//table[contains(@class, "gamo-matrix-table")]/thead/tr/th');
+        $this->assertSame(5, $headers->length);
+        $this->assertSame('GAMO', trim($headers->item(0)->textContent));
+        $this->assertSame('All (Tertinggi)', trim($headers->item(1)->textContent));
+        $this->assertStringContainsString('Auditee.alpha', trim($headers->item(2)->textContent));
+        $this->assertStringContainsString('Auditee.beta', trim($headers->item(3)->textContent));
+        $this->assertSame('Jumlah', trim($headers->item(4)->textContent));
+
+        // Footer totals: All avg = Rata-rata: 0.67, Auditee A (Draft) = 0/2, Auditee B (Submitted) = 1/1, total submitted = 1.
+        $footerCells = $xpath->query('//table[contains(@class, "gamo-matrix-table")]/tfoot/tr/td');
+        $this->assertSame(4, $footerCells->length);
+        $this->assertSame('Rata-rata: 0.67', trim(preg_replace('/\s+/', ' ', $footerCells->item(0)->textContent)));
+        $this->assertSame('0/2', preg_replace('/\s+/', '', $footerCells->item(1)->textContent));
+        $this->assertSame('1/1', preg_replace('/\s+/', '', $footerCells->item(2)->textContent));
+        $this->assertSame('1', trim($footerCells->item(3)->textContent));
+    }
+
+    public function test_matrix_checkmark_tracks_submitted_status_even_when_partially_rated(): void
+    {
+        $assessor = $this->makeUser('assessor@example.com', UserRole::User, UserAccessProfile::Assessor, [1]);
+        $auditeeDraftFull = $this->makeUser('auditee.draft@example.com', UserRole::User, UserAccessProfile::Viewer, [1]);
+        $auditeeSubmittedPartial = $this->makeUser('auditee.partial@example.com', UserRole::User, UserAccessProfile::Viewer, [1]);
+
+        DB::table('mst_activities')->insert([
+            ['activity_id' => 103, 'practice_id' => 'EDM01.01', 'description' => 'Monitor governance Level 3', 'capability_lvl' => 3],
+        ]);
+
+        $evaluation = $this->makeEvaluation($assessor->id, 1, '2026', ['EDM01', 'APO12']);
+
+        $this->actingAs($assessor);
+        $this->post('/assessment/assignments', [
+            'organization_id' => 1,
+            'eval_id' => $evaluation->eval_id,
+            'user_id' => $auditeeDraftFull->id,
+            'objective_ids' => ['APO12'],
+        ])->assertRedirect();
+        $this->post('/assessment/assignments', [
+            'organization_id' => 1,
+            'eval_id' => $evaluation->eval_id,
+            'user_id' => $auditeeSubmittedPartial->id,
+            'objective_ids' => ['EDM01'],
+        ])->assertRedirect();
+
+        // Auditee Draft fills 100% of APO12 (1/1) in Draft without submitting => NO checkmark (1/1 - 2F, amber).
+        $this->actingAs($auditeeDraftFull)->postJson('/assessment/'.$evaluation->encrypted_id.'/self-assessment/save', [
+            'assessmentData' => [
+                'APO12' => [2 => ['activities' => [102 => 1.0]]],
+            ],
+        ])->assertOk();
+
+        // Auditee Partial fills only Level 2 of EDM01 (unlocking Level 3 => 1/2) and clicks Submit => GETS ✓ (✓ 1/2 - 2F).
+        $this->actingAs($auditeeSubmittedPartial)->postJson('/assessment/'.$evaluation->encrypted_id.'/self-assessment/submit', [
+            'assessmentData' => [
+                'EDM01' => [2 => ['activities' => [101 => 1.0]]],
+            ],
+        ])->assertOk();
+
+        $html = $this->actingAs($assessor)
+            ->get('/assessment/'.$evaluation->encrypted_id)
+            ->assertOk()
+            ->getContent();
+
+        $dom = new \DOMDocument();
+        @$dom->loadHTML($html);
+        $xpath = new \DOMXPath($dom);
+
+        $rows = $xpath->query('//table[contains(@class, "gamo-matrix-table")]/tbody/tr');
+        $edmRow = $rows->item(0);
+        $apoRow = $rows->item(1);
+
+        $edmSubmittedPills = $xpath->query('.//span[contains(@class, "gamo-status-complete")]', $edmRow);
+        $this->assertSame(1, $edmSubmittedPills->length);
+        $this->assertSame('✓ 1/2 - 2F', trim(preg_replace('/\s+/', ' ', $edmSubmittedPills->item(0)->textContent)));
+
+        $apoDraftPills = $xpath->query('.//span[contains(@class, "gamo-status-in-progress")]', $apoRow);
+        $this->assertSame(1, $apoDraftPills->length);
+        $this->assertSame('1/1 - 2F', trim(preg_replace('/\s+/', ' ', $apoDraftPills->item(0)->textContent)));
+        $this->assertSame(0, $xpath->query('.//span[contains(@class, "gamo-status-complete")]', $apoRow)->length);
     }
 
     private function createIsolatedSchema(): void
@@ -1015,6 +1200,147 @@ class SelfAssessmentFlowTest extends TestCase
             ['activity_id' => 102, 'practice_id' => 'APO12.01', 'description' => 'Collect risk data', 'capability_lvl' => 2],
             ['activity_id' => 201, 'practice_id' => 'BAI01.01', 'description' => 'Maintain program standards', 'capability_lvl' => 2],
         ]);
+    }
+
+    public function test_auditee_sees_readonly_peer_progress_board_with_gamo_matrix_and_no_private_data(): void
+    {
+        $assessor = $this->makeUser('assessor@example.com', UserRole::User, UserAccessProfile::Assessor, [1]);
+        $auditeeA = $this->makeUser('auditee.alpha@example.com', UserRole::User, UserAccessProfile::Viewer, [1]);
+        $auditeeB = $this->makeUser('auditee.beta@example.com', UserRole::User, UserAccessProfile::Viewer, [1]);
+        $auditeeC = $this->makeUser('auditee.gamma@example.com', UserRole::User, UserAccessProfile::Viewer, [1]);
+
+        // Scope has EDM01, APO12, and BAI01. Auditee A has EDM01+APO12; Auditee B has BAI01; Auditee C has EDM01.
+        $evaluation = $this->makeEvaluation($assessor->id, 1, '2026', ['EDM01', 'APO12', 'BAI01']);
+
+        $this->actingAs($assessor);
+        $this->post('/assessment/assignments', [
+            'organization_id' => 1,
+            'eval_id' => $evaluation->eval_id,
+            'user_id' => $auditeeA->id,
+            'objective_ids' => ['EDM01', 'APO12'],
+        ])->assertRedirect();
+        $this->post('/assessment/assignments', [
+            'organization_id' => 1,
+            'eval_id' => $evaluation->eval_id,
+            'user_id' => $auditeeB->id,
+            'objective_ids' => ['BAI01'],
+        ])->assertRedirect();
+        $this->post('/assessment/assignments', [
+            'organization_id' => 1,
+            'eval_id' => $evaluation->eval_id,
+            'user_id' => $auditeeC->id,
+            'objective_ids' => ['EDM01'],
+        ])->assertRedirect();
+
+        // Auditee A finishes EDM01 (1/1) in draft, leaves APO12 unrated (0/1).
+        $this->actingAs($auditeeA)->postJson('/assessment/'.$evaluation->encrypted_id.'/self-assessment/save', [
+            'assessmentData' => [
+                'EDM01' => [2 => ['activities' => [101 => 1.0]]],
+            ],
+        ])->assertOk();
+
+        // Auditee B submits BAI01 (1/1) with confidential evidence and notes.
+        $this->actingAs($auditeeB)->postJson('/assessment/'.$evaluation->encrypted_id.'/self-assessment/submit', [
+            'assessmentData' => [
+                'BAI01' => [2 => ['activities' => [201 => 1.0]]],
+            ],
+            'evidence' => [201 => 'Kebijakan Rahasia Beta'],
+            'evidenceNames' => [201 => ['Kebijakan Rahasia Beta']],
+            'notes' => [201 => 'Catatan Rahasia Beta'],
+        ])->assertOk();
+
+        $html = $this->actingAs($auditeeA)
+            ->get('/assessment/'.$evaluation->encrypted_id.'/self-assessment')
+            ->assertOk()
+            ->assertSee('id="auditee-board"', false)
+            ->assertSee('Progres Pengisian Auditee')
+            ->assertSee('Read-Only')
+            ->assertSee('3 auditee')
+            ->assertSee('id="auditee-tab-per-user"', false)
+            ->assertSee('id="auditee-tab-gamo-matrix"', false)
+            ->assertSee('Matriks GAMO × User')
+            ->assertSee('Auditee.alpha')
+            ->assertSee('Auditee.beta')
+            ->assertSee('Auditee.gamma')
+            ->assertSee('>Anda<', false)
+            ->assertSee('In Progress')
+            ->assertSee('Submitted')
+            ->assertSee('Assigned')
+            // Assessor-only controls must not appear in Self-Assessment Mode.
+            ->assertDontSee('Jawaban Self-Assessment Auditee')
+            ->assertDontSee('Review per Auditee')
+            ->assertDontSee('Kelola Penugasan')
+            ->assertDontSee('id="toggle-auditee-column"', false)
+            ->assertDontSee('id="btn-recap-auditee-highest"', false)
+            ->assertDontSee('id="btn-diagram-toggle-auditee"', false)
+            ->assertDontSee('All (Tertinggi)')
+            // Peer privacy & unassigned GAMO boundaries must hold.
+            ->assertDontSee('auditee.beta@example.com')
+            ->assertDontSee('auditee.gamma@example.com')
+            ->assertDontSee('Kebijakan Rahasia Beta')
+            ->assertDontSee('Catatan Rahasia Beta')
+            ->assertDontSee('Maintain program standards')
+            ->assertDontSee('"BAI01":', false)
+            ->getContent();
+
+        $dom = new \DOMDocument();
+        @$dom->loadHTML($html);
+        $xpath = new \DOMXPath($dom);
+
+        // No email addresses, objective names, or peer confidential details appear inside #auditee-board.
+        $boardNode = $xpath->query('//*[@id="auditee-board"]')->item(0);
+        $this->assertNotNull($boardNode);
+        $boardHtml = $dom->saveHTML($boardNode);
+        $this->assertStringNotContainsString('@example.com', $boardHtml);
+        $this->assertStringNotContainsString('Managed Programs', $boardHtml);
+        $this->assertStringNotContainsString('Kebijakan Rahasia Beta', $boardHtml);
+        $this->assertStringNotContainsString('Catatan Rahasia Beta', $boardHtml);
+        $this->assertStringNotContainsString('gamo-matrix-score', $boardHtml);
+        $this->assertStringNotContainsString('gamo-matrix-all-cell', $boardHtml);
+        $this->assertStringNotContainsString('- 2F', $boardHtml);
+
+        // Exactly one self row and only assigned GAMOs (EDM01, APO12) carry self-sync/jump hooks.
+        $selfRows = $xpath->query('//tr[@data-peer-self-row="1"]');
+        $this->assertSame(1, $selfRows->length);
+        $this->assertStringContainsString('Auditee.alpha', $selfRows->item(0)->textContent);
+
+        $selfPills = $xpath->query('.//*[@data-peer-self-pill]', $selfRows->item(0));
+        $selfPillCodes = [];
+        foreach ($selfPills as $pill) {
+            $selfPillCodes[] = $pill->getAttribute('data-peer-self-pill');
+        }
+        $this->assertSame(['APO12', 'EDM01'], $selfPillCodes);
+
+        // Unassigned BAI01 in Per Auditee pill list is non-interactive span (no .js-jump-gamo-btn).
+        $baiJumpBtnsInBoard = $xpath->query('//*[@id="auditee-board"]//button[contains(@class, "js-jump-gamo-btn") and @data-jump-gamo="BAI01"]');
+        $this->assertSame(0, $baiJumpBtnsInBoard->length);
+
+        // Matrix covers all 3 scope GAMOs in COBIT order; only assigned ones are jump buttons.
+        $matrixRowLabels = $xpath->query('//table[contains(@class, "gamo-matrix-table")]/tbody/tr/th[1]');
+        $this->assertSame(3, $matrixRowLabels->length);
+        $matrixCodes = [];
+        foreach ($matrixRowLabels as $th) {
+            $matrixCodes[] = trim($th->textContent);
+        }
+        $this->assertSame(['EDM01', 'APO12', 'BAI01'], $matrixCodes);
+
+        // Self matrix cells exist only for Auditee A's assigned GAMOs (EDM01, APO12).
+        $selfMatrixCells = $xpath->query('//td[@data-peer-self-matrix-cell]');
+        $this->assertSame(2, $selfMatrixCells->length);
+
+        // Matrix Jumlah column: EDM01 = 0/2 (Auditee A Draft, Auditee C Assigned), APO12 = 0/1, BAI01 = 1/1 (Auditee B Submitted).
+        $rows = $xpath->query('//table[contains(@class, "gamo-matrix-table")]/tbody/tr');
+        $this->assertSame('0/2', preg_replace('/\s+/', '', $xpath->query('./td[contains(@class, "gamo-matrix-total-cell")]', $rows->item(0))->item(0)->textContent));
+        $this->assertSame('0/1', preg_replace('/\s+/', '', $xpath->query('./td[contains(@class, "gamo-matrix-total-cell")]', $rows->item(1))->item(0)->textContent));
+        $this->assertSame('1/1', preg_replace('/\s+/', '', $xpath->query('./td[contains(@class, "gamo-matrix-total-cell")]', $rows->item(2))->item(0)->textContent));
+
+        // Matrix footer totals: Auditee A (Draft) = 0/2, Auditee B (Submitted) = 1/1, Auditee C = 0/1, grand total = 1.
+        $footerCells = $xpath->query('//table[contains(@class, "gamo-matrix-table")]/tfoot/tr/td');
+        $this->assertSame(4, $footerCells->length);
+        $this->assertSame('0/2', preg_replace('/\s+/', '', $footerCells->item(0)->textContent));
+        $this->assertSame('1/1', preg_replace('/\s+/', '', $footerCells->item(1)->textContent));
+        $this->assertSame('0/1', preg_replace('/\s+/', '', $footerCells->item(2)->textContent));
+        $this->assertSame('1', preg_replace('/\s+/', '', $footerCells->item(3)->textContent));
     }
 
     /**
